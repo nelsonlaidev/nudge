@@ -22,5 +22,6 @@ files:
 ignorePaths:
   - '**/.git/**'
   - '.cspell/*.txt'
+  - 'drizzle/**'
   - pnpm-lock.yaml
   - src/routeTree.gen.ts

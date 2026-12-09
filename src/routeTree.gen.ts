@@ -10,10 +10,21 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as MainRouteRouteImport } from './routes/_main/route'
+import { Route as HealthRouteImport } from './routes/health'
 import { Route as MainIndexRouteImport } from './routes/_main/index'
+import { Route as MainCalendarRouteImport } from './routes/_main/calendar'
+import { Route as MainExpirationsRouteImport } from './routes/_main/expirations'
+import { Route as MainRemindersRouteImport } from './routes/_main/reminders'
+import { Route as MainSettingsRouteImport } from './routes/_main/settings'
+import { Route as MainSubscriptionsRouteImport } from './routes/_main/subscriptions'
 
 const MainRouteRoute = MainRouteRouteImport.update({
   id: '/_main',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HealthRoute = HealthRouteImport.update({
+  id: '/health',
+  path: '/health',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MainIndexRoute = MainIndexRouteImport.update({
@@ -21,28 +32,95 @@ const MainIndexRoute = MainIndexRouteImport.update({
   path: '/',
   getParentRoute: () => MainRouteRoute,
 } as any)
+const MainCalendarRoute = MainCalendarRouteImport.update({
+  id: '/calendar',
+  path: '/calendar',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainExpirationsRoute = MainExpirationsRouteImport.update({
+  id: '/expirations',
+  path: '/expirations',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainRemindersRoute = MainRemindersRouteImport.update({
+  id: '/reminders',
+  path: '/reminders',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainSettingsRoute = MainSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => MainRouteRoute,
+} as any)
+const MainSubscriptionsRoute = MainSubscriptionsRouteImport.update({
+  id: '/subscriptions',
+  path: '/subscriptions',
+  getParentRoute: () => MainRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof MainIndexRoute
+  '/health': typeof HealthRoute
+  '/calendar': typeof MainCalendarRoute
+  '/expirations': typeof MainExpirationsRoute
+  '/reminders': typeof MainRemindersRoute
+  '/settings': typeof MainSettingsRoute
+  '/subscriptions': typeof MainSubscriptionsRoute
 }
 export interface FileRoutesByTo {
+  '/health': typeof HealthRoute
+  '/calendar': typeof MainCalendarRoute
+  '/expirations': typeof MainExpirationsRoute
+  '/reminders': typeof MainRemindersRoute
+  '/settings': typeof MainSettingsRoute
+  '/subscriptions': typeof MainSubscriptionsRoute
   '/': typeof MainIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_main': typeof MainRouteRouteWithChildren
+  '/health': typeof HealthRoute
+  '/_main/calendar': typeof MainCalendarRoute
+  '/_main/expirations': typeof MainExpirationsRoute
+  '/_main/reminders': typeof MainRemindersRoute
+  '/_main/settings': typeof MainSettingsRoute
+  '/_main/subscriptions': typeof MainSubscriptionsRoute
   '/_main/': typeof MainIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/health'
+    | '/calendar'
+    | '/expirations'
+    | '/reminders'
+    | '/settings'
+    | '/subscriptions'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/_main' | '/_main/'
+  to:
+    | '/health'
+    | '/calendar'
+    | '/expirations'
+    | '/reminders'
+    | '/settings'
+    | '/subscriptions'
+    | '/'
+  id:
+    | '__root__'
+    | '/_main'
+    | '/health'
+    | '/_main/calendar'
+    | '/_main/expirations'
+    | '/_main/reminders'
+    | '/_main/settings'
+    | '/_main/subscriptions'
+    | '/_main/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   MainRouteRoute: typeof MainRouteRouteWithChildren
+  HealthRoute: typeof HealthRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -54,6 +132,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MainRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/health': {
+      id: '/health'
+      path: '/health'
+      fullPath: '/health'
+      preLoaderRoute: typeof HealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_main/': {
       id: '/_main/'
       path: '/'
@@ -61,14 +146,59 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MainIndexRouteImport
       parentRoute: typeof MainRouteRoute
     }
+    '/_main/calendar': {
+      id: '/_main/calendar'
+      path: '/calendar'
+      fullPath: '/calendar'
+      preLoaderRoute: typeof MainCalendarRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/expirations': {
+      id: '/_main/expirations'
+      path: '/expirations'
+      fullPath: '/expirations'
+      preLoaderRoute: typeof MainExpirationsRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/reminders': {
+      id: '/_main/reminders'
+      path: '/reminders'
+      fullPath: '/reminders'
+      preLoaderRoute: typeof MainRemindersRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/settings': {
+      id: '/_main/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof MainSettingsRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
+    '/_main/subscriptions': {
+      id: '/_main/subscriptions'
+      path: '/subscriptions'
+      fullPath: '/subscriptions'
+      preLoaderRoute: typeof MainSubscriptionsRouteImport
+      parentRoute: typeof MainRouteRoute
+    }
   }
 }
 
 interface MainRouteRouteChildren {
+  MainCalendarRoute: typeof MainCalendarRoute
+  MainExpirationsRoute: typeof MainExpirationsRoute
+  MainRemindersRoute: typeof MainRemindersRoute
+  MainSettingsRoute: typeof MainSettingsRoute
+  MainSubscriptionsRoute: typeof MainSubscriptionsRoute
   MainIndexRoute: typeof MainIndexRoute
 }
 
 const MainRouteRouteChildren: MainRouteRouteChildren = {
+  MainCalendarRoute: MainCalendarRoute,
+  MainExpirationsRoute: MainExpirationsRoute,
+  MainRemindersRoute: MainRemindersRoute,
+  MainSettingsRoute: MainSettingsRoute,
+  MainSubscriptionsRoute: MainSubscriptionsRoute,
   MainIndexRoute: MainIndexRoute,
 }
 
@@ -78,6 +208,7 @@ const MainRouteRouteWithChildren = MainRouteRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   MainRouteRoute: MainRouteRouteWithChildren,
+  HealthRoute: HealthRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

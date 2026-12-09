@@ -1,3 +1,6 @@
 codegen
 doublestar
+frankfurter
+frontmost
 lightningcss
+unstub

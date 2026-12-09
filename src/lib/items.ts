@@ -1,0 +1,509 @@
+import type { ChannelType, Item, ItemStatus, ItemType, Recurrence } from '@/server/db/schema'
+
+import { addDays, addMonths, addWeeks, addYears, differenceInCalendarDays, subDays } from 'date-fns'
+import * as z from 'zod'
+
+export const ITEM_TYPES = ['reminder', 'expiration', 'subscription'] as const
+export const ITEM_STATUSES = ['active', 'paused', 'completed'] as const
+export const RECURRENCES = ['none', 'daily', 'weekly', 'monthly', 'yearly'] as const
+export const CHANNEL_TYPES = ['discord', 'telegram'] as const
+
+export const ITEM_TYPE_LABELS: Record<ItemType, string> = {
+  reminder: 'Reminder',
+  expiration: 'Expiration',
+  subscription: 'Subscription',
+}
+
+export const ITEM_STATUS_LABELS: Record<ItemStatus, string> = {
+  active: 'Active',
+  paused: 'Paused',
+  completed: 'Completed',
+}
+
+export const RECURRENCE_LABELS: Record<Recurrence, string> = {
+  none: 'One-time',
+  daily: 'Daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+  yearly: 'Yearly',
+}
+
+export const CHANNEL_TYPE_LABELS: Record<ChannelType, string> = {
+  discord: 'Discord',
+  telegram: 'Telegram',
+}
+
+export const DEFAULT_TIMEZONE = 'Asia/Hong_Kong'
+export const DEFAULT_CURRENCY = 'HKD'
+
+export const COMMON_CURRENCIES = ['HKD', 'USD', 'TWD', 'EUR', 'GBP', 'JPY', 'SGD'] as const
+
+export const COMMON_TIMEZONES = [
+  'Asia/Hong_Kong',
+  'Asia/Taipei',
+  'Asia/Tokyo',
+  'Asia/Singapore',
+  'UTC',
+  'America/New_York',
+  'America/Los_Angeles',
+  'Europe/London',
+  'Europe/Berlin',
+] as const
+
+const isoDatetimeSchema = z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
+  message: 'Invalid ISO date/time',
+})
+
+const itemFieldsBaseSchema = z.object({
+  type: z.enum(ITEM_TYPES),
+  title: z.string().trim().min(1, 'Title is required').max(160),
+  notes: z
+    .string()
+    .trim()
+    .max(2000)
+    .nullable()
+    .optional()
+    .transform((value) => (value && value.length > 0 ? value : null)),
+  dueAt: isoDatetimeSchema,
+  recurrence: z.enum(RECURRENCES).default('none'),
+  remindDaysBefore: z.number().int().min(0).max(365).default(0),
+  amountCents: z.number().int().min(0).nullable().optional(),
+  currency: z
+    .string()
+    .trim()
+    .regex(/^[A-Z]{3}$/i, 'Currency must be a 3-letter code')
+    .transform((value) => value.toUpperCase())
+    .nullable()
+    .optional(),
+})
+
+export const createItemSchema = itemFieldsBaseSchema
+
+export const updateItemSchema = itemFieldsBaseSchema.extend({
+  id: z.number().int().positive(),
+  status: z.enum(ITEM_STATUSES),
+})
+
+export const itemIdSchema = z.object({
+  id: z.number().int().positive(),
+})
+
+export const toggleItemStatusSchema = z.object({
+  id: z.number().int().positive(),
+  status: z.enum(ITEM_STATUSES),
+})
+
+export const listItemsFilterSchema = z
+  .object({
+    type: z.enum(ITEM_TYPES).optional(),
+    status: z.enum(ITEM_STATUSES).optional(),
+  })
+  .optional()
+
+export const discordConfigSchema = z.object({
+  webhookUrl: z
+    .string()
+    .trim()
+    .pipe(z.url('Enter a valid Discord webhook URL'))
+    .refine((value) => value.startsWith('https://') || value.startsWith('http://'), {
+      message: 'Webhook URL must start with http:// or https://',
+    }),
+})
+
+export const telegramConfigSchema = z.object({
+  botToken: z.string().trim().min(10, 'Telegram bot token is required'),
+  chatId: z.string().trim().min(1, 'Telegram chat ID is required'),
+})
+
+export const createChannelSchema = z.discriminatedUnion('type', [
+  z.object({
+    name: z.string().trim().min(1, 'Name is required').max(80),
+    type: z.literal('discord'),
+    enabled: z.boolean().default(true),
+    config: discordConfigSchema,
+  }),
+  z.object({
+    name: z.string().trim().min(1, 'Name is required').max(80),
+    type: z.literal('telegram'),
+    enabled: z.boolean().default(true),
+    config: telegramConfigSchema,
+  }),
+])
+
+export const updateChannelSchema = z.discriminatedUnion('type', [
+  z.object({
+    id: z.number().int().positive(),
+    name: z.string().trim().min(1, 'Name is required').max(80),
+    type: z.literal('discord'),
+    enabled: z.boolean(),
+    config: discordConfigSchema,
+  }),
+  z.object({
+    id: z.number().int().positive(),
+    name: z.string().trim().min(1, 'Name is required').max(80),
+    type: z.literal('telegram'),
+    enabled: z.boolean(),
+    config: telegramConfigSchema,
+  }),
+])
+
+export const channelIdSchema = z.object({
+  id: z.number().int().positive(),
+})
+
+function isValidTimezone(timezone: string): boolean {
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: timezone })
+    return true
+  } catch {
+    return false
+  }
+}
+
+export const updateSettingsSchema = z.object({
+  timezone: z.string().trim().min(1).refine(isValidTimezone, {
+    message: 'Enter a valid IANA timezone (e.g. Asia/Hong_Kong or UTC)',
+  }),
+  defaultRemindTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm 24-hour format (e.g. 09:00)'),
+  defaultCurrency: z
+    .string()
+    .trim()
+    .regex(/^[A-Z]{3}$/i, 'Currency must be a 3-letter ISO code')
+    .transform((value) => value.toUpperCase()),
+})
+
+/**
+ * Computes the next notification timestamp for an item based on its due date and lead days.
+ */
+export function computeNextNotifyAt(dueAtIso: string, remindDaysBefore: number): string {
+  const dueDate = new Date(dueAtIso)
+  return subDays(dueDate, remindDaysBefore).toISOString()
+}
+
+/**
+ * Advances a due timestamp by one recurrence interval, or returns null for one-time items.
+ */
+export function advanceDueAt(dueAtIso: string, recurrence: Recurrence): string | null {
+  const dueDate = new Date(dueAtIso)
+  switch (recurrence) {
+    case 'none': {
+      return null
+    }
+    case 'daily': {
+      return addDays(dueDate, 1).toISOString()
+    }
+    case 'weekly': {
+      return addWeeks(dueDate, 1).toISOString()
+    }
+    case 'monthly': {
+      return addMonths(dueDate, 1).toISOString()
+    }
+    case 'yearly': {
+      return addYears(dueDate, 1).toISOString()
+    }
+  }
+}
+
+/**
+ * Advances a recurring item forward until its next notification timestamp is strictly
+ * in the future relative to `now`, avoiding notification bursts after downtime.
+ */
+export function advancePastNow(
+  dueAtIso: string,
+  recurrence: Recurrence,
+  remindDaysBefore: number,
+  now: Date = new Date(),
+): { dueAt: string; nextNotifyAt: string } | null {
+  if (recurrence === 'none') {
+    return null
+  }
+
+  let currentDueAt = dueAtIso
+  let nextNotifyAt = computeNextNotifyAt(currentDueAt, remindDaysBefore)
+  const nowMs = now.getTime()
+
+  for (let guard = 0; guard < 1000; guard++) {
+    const nextDue = advanceDueAt(currentDueAt, recurrence)
+    if (!nextDue) {
+      return null
+    }
+    currentDueAt = nextDue
+    nextNotifyAt = computeNextNotifyAt(currentDueAt, remindDaysBefore)
+    if (new Date(nextNotifyAt).getTime() > nowMs) {
+      return { dueAt: currentDueAt, nextNotifyAt }
+    }
+  }
+
+  return { dueAt: currentDueAt, nextNotifyAt }
+}
+
+export type CurrencySpendSummary = {
+  currency: string
+  monthlyCents: number
+  yearlyCents: number
+  count: number
+}
+
+/**
+ * Aggregates normalized monthly and yearly spend per currency across active subscriptions.
+ */
+export function calculateSubscriptionSpend(allItems: readonly Item[]): CurrencySpendSummary[] {
+  const byCurrency = new Map<string, CurrencySpendSummary>()
+
+  for (const item of allItems) {
+    if (item.type !== 'subscription' || item.status !== 'active' || item.amountCents === null) {
+      continue
+    }
+
+    const currency = (item.currency ?? DEFAULT_CURRENCY).toUpperCase()
+    const entry = byCurrency.get(currency) ?? {
+      currency,
+      monthlyCents: 0,
+      yearlyCents: 0,
+      count: 0,
+    }
+
+    let monthlyCents = item.amountCents
+    let yearlyCents = item.amountCents * 12
+
+    switch (item.recurrence) {
+      case 'daily': {
+        monthlyCents = item.amountCents * 30
+        yearlyCents = item.amountCents * 365
+        break
+      }
+      case 'weekly': {
+        monthlyCents = Math.round((item.amountCents * 52) / 12)
+        yearlyCents = item.amountCents * 52
+        break
+      }
+      case 'monthly': {
+        monthlyCents = item.amountCents
+        yearlyCents = item.amountCents * 12
+        break
+      }
+      case 'yearly': {
+        monthlyCents = Math.round(item.amountCents / 12)
+        yearlyCents = item.amountCents
+        break
+      }
+      case 'none': {
+        monthlyCents = 0
+        yearlyCents = item.amountCents
+        break
+      }
+    }
+
+    entry.monthlyCents += monthlyCents
+    entry.yearlyCents += yearlyCents
+    entry.count += 1
+    byCurrency.set(currency, entry)
+  }
+
+  return [...byCurrency.values()].toSorted((a, b) => a.currency.localeCompare(b.currency))
+}
+
+export type ExchangeRatesData = {
+  baseCurrency: string
+  rates: Record<string, number>
+  rateDate: string
+  fetchedAt: string
+  stale: boolean
+}
+
+export type ConvertedSpendSummary = {
+  baseCurrency: string
+  monthlyCents: number
+  yearlyCents: number
+  convertedCurrencies: string[]
+  unconverted: CurrencySpendSummary[]
+  rateDate: string | null
+  stale: boolean
+}
+
+/**
+ * Converts `cents` from `fromCurrency` into `baseCurrency` using `exchangeRates`,
+ * where each rate represents `1 baseCurrency = rate quoteCurrency`.
+ */
+export function convertCentsToBase(
+  cents: number,
+  fromCurrency: string,
+  baseCurrency: string,
+  exchangeRates: ExchangeRatesData | null,
+): number | null {
+  const from = fromCurrency.trim().toUpperCase()
+  const base = baseCurrency.trim().toUpperCase()
+
+  if (from === base) {
+    return cents
+  }
+
+  if (!exchangeRates || exchangeRates.baseCurrency !== base) {
+    return null
+  }
+
+  const rate = exchangeRates.rates[from]
+  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) {
+    return null
+  }
+
+  return Math.round(cents / rate)
+}
+
+/**
+ * Converts per-currency subscription spend totals into `baseCurrency`, preserving any
+ * currencies whose rate is unavailable under `unconverted`.
+ */
+export function convertSubscriptionSpend(
+  spendByCurrency: readonly CurrencySpendSummary[],
+  baseCurrency: string,
+  exchangeRates: ExchangeRatesData | null,
+): ConvertedSpendSummary {
+  const base = baseCurrency.trim().toUpperCase()
+  let monthlyCents = 0
+  let yearlyCents = 0
+  const convertedCurrencies: string[] = []
+  const unconverted: CurrencySpendSummary[] = []
+
+  for (const entry of spendByCurrency) {
+    const convertedMonthly = convertCentsToBase(entry.monthlyCents, entry.currency, base, exchangeRates)
+    const convertedYearly = convertCentsToBase(entry.yearlyCents, entry.currency, base, exchangeRates)
+
+    if (convertedMonthly === null || convertedYearly === null) {
+      unconverted.push(entry)
+      continue
+    }
+
+    monthlyCents += convertedMonthly
+    yearlyCents += convertedYearly
+    if (entry.currency !== base) {
+      convertedCurrencies.push(entry.currency)
+    }
+  }
+
+  return {
+    baseCurrency: base,
+    monthlyCents,
+    yearlyCents,
+    convertedCurrencies,
+    unconverted,
+    rateDate: exchangeRates?.rateDate ?? null,
+    stale: exchangeRates?.stale ?? false,
+  }
+}
+
+export function formatCurrency(cents: number, currency: string): string {
+  const normalizedCurrency = currency.toUpperCase()
+  try {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: normalizedCurrency,
+    }).format(cents / 100)
+  } catch {
+    return `${(cents / 100).toFixed(2)} ${normalizedCurrency}`
+  }
+}
+
+function getTimeZoneDateParts(date: Date, timezone: string) {
+  const safeTz = isValidTimezone(timezone) ? timezone : DEFAULT_TIMEZONE
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: safeTz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date)
+
+  const map: Record<string, string> = {}
+  for (const part of parts) {
+    if (part.type !== 'literal') {
+      map[part.type] = part.value
+    }
+  }
+
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day),
+    hour: Number(map.hour === '24' ? '0' : map.hour),
+    minute: Number(map.minute),
+    second: Number(map.second),
+    dateKey: `${map.year}-${map.month}-${map.day}`,
+    timeKey: `${map.hour === '24' ? '00' : map.hour}:${map.minute}`,
+  }
+}
+
+/**
+ * Converts a local `YYYY-MM-DD` and `HH:mm` in the specified IANA timezone into a UTC ISO string.
+ */
+export function localDateTimeToUtcIso(dateStr: string, timeStr: string, timezone: string): string {
+  const [year = 1970, month = 1, day = 1] = dateStr.split('-').map(Number)
+  const [hour = 0, minute = 0] = timeStr.split(':').map(Number)
+  const targetWallMs = Date.UTC(year, month - 1, day, hour, minute, 0, 0)
+
+  let candidateMs = targetWallMs
+  for (let pass = 0; pass < 2; pass++) {
+    const wall = getTimeZoneDateParts(new Date(candidateMs), timezone)
+    const wallMs = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute, wall.second, 0)
+    const diff = wallMs - targetWallMs
+    if (diff === 0) {
+      break
+    }
+    candidateMs -= diff
+  }
+
+  return new Date(candidateMs).toISOString()
+}
+
+/**
+ * Extracts `YYYY-MM-DD` and `HH:mm` in the given timezone from a UTC ISO string.
+ */
+export function utcIsoToLocalParts(isoString: string, timezone: string): { date: string; time: string } {
+  const date = new Date(isoString)
+  if (Number.isNaN(date.getTime())) {
+    return { date: '', time: '09:00' }
+  }
+  const parts = getTimeZoneDateParts(date, timezone)
+  return { date: parts.dateKey, time: parts.timeKey }
+}
+
+export function formatDateTimeInTz(isoString: string, timezone: string): string {
+  const date = new Date(isoString)
+  if (Number.isNaN(date.getTime())) {
+    return isoString
+  }
+  const safeTz = isValidTimezone(timezone) ? timezone : DEFAULT_TIMEZONE
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: safeTz,
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(date)
+}
+
+export function getDaysUntil(isoString: string, timezone: string = DEFAULT_TIMEZONE, now: Date = new Date()): number {
+  const dueParts = getTimeZoneDateParts(new Date(isoString), timezone)
+  const nowParts = getTimeZoneDateParts(now, timezone)
+  const dueMidnight = new Date(Date.UTC(dueParts.year, dueParts.month - 1, dueParts.day))
+  const nowMidnight = new Date(Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day))
+  return differenceInCalendarDays(dueMidnight, nowMidnight)
+}
+
+export function formatDueBadgeLabel(daysUntil: number): string {
+  if (daysUntil < 0) {
+    return `Overdue ${Math.abs(daysUntil)}d`
+  }
+  if (daysUntil === 0) {
+    return 'Due today'
+  }
+  if (daysUntil === 1) {
+    return 'Tomorrow'
+  }
+  return `In ${daysUntil}d`
+}
