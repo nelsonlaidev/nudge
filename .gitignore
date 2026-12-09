@@ -22,3 +22,6 @@ src/env.ts
 
 # Local SQLite data
 data/
+
+# Paraglide
+project.inlang/cache
