@@ -19,7 +19,8 @@ COPY --from=build /app/drizzle/ ./drizzle/
 COPY --from=build /app/.env.schema ./
 COPY --from=build /app/node_modules/varlock/ ./node_modules/varlock/
 RUN ln -s /app/node_modules/varlock/bin/cli.js /usr/local/bin/varlock
-RUN mkdir -p /app/data && chown node:node /app/data
+RUN mkdir -p /app/data /app/src \
+    && chown node:node /app/data /app/src
 
 USER node
 VOLUME ["/app/data"]
