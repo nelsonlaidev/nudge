@@ -1,0 +1,9 @@
+packages:
+  - .
+
+allowBuilds:
+  esbuild: true
+  lightningcss: true
+  lefthook: false
+
+saveExact: true

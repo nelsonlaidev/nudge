@@ -1,0 +1,19 @@
+# nudge
+
+## Development
+
+```sh
+pnpm install
+pnpm env:generate
+pnpm dev
+```
+
+Edit `src/routes/_main/index.tsx` to change the homepage. Project setup runs `pnpm build` to generate `src/routeTree.gen.ts`. The development server keeps the route tree up to date as you edit routes.
+
+Run `pnpm knip` to find unused files, exports, and dependencies.
+
+## Source layout
+
+- `src/router.tsx` configures the router. `src/routes/__root.tsx` defines the HTML document and loads `src/styles/index.css`.
+- `src/routes/_main/route.tsx` wraps its child routes in the shared layout from `src/components/main-layout.tsx`. The layout adds no URL segment.
+- As the app grows, group domain-specific components and server functions in `src/features/<domain>/`. Keep shared hooks in `src/hooks/` and shared application utilities in `src/lib/`.

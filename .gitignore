@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Build Output
+dist/
+
+# TanStack
+.tanstack/
+
+# Nitro
+.output/
+
+# Environment Variables
+.env*
+!.env.schema
+
+# Varlock
+src/env.ts
+
+# Miscellaneous
+.DS_Store
