@@ -8,6 +8,7 @@ import { listItemsFn } from '@/features/items/functions'
 import { ItemFormDialog } from '@/features/items/item-form-dialog'
 import { ItemList } from '@/features/items/item-list'
 import { getDaysUntil } from '@/lib/items'
+import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_main/expirations')({
   loader: async () => listItemsFn({ data: { type: 'expiration' } }),
@@ -29,8 +30,8 @@ function RouteComponent() {
     <div className='flex flex-col gap-6'>
       <div className='flex flex-wrap items-center justify-between gap-4'>
         <div className='flex flex-col gap-1'>
-          <h1 className='text-2xl font-semibold tracking-tight'>Expirations</h1>
-          <p className='text-sm text-muted-foreground'>Track API tokens, certificates, domains, and IDs.</p>
+          <h1 className='text-2xl font-semibold tracking-tight'>{m.expirations_title()}</h1>
+          <p className='text-sm text-muted-foreground'>{m.expirations_description()}</p>
         </div>
 
         <Button
@@ -39,26 +40,26 @@ function RouteComponent() {
           }}
         >
           <PlusIcon data-icon='inline-start' />
-          New Expiration
+          {m.expirations_new()}
         </Button>
       </div>
 
       <div className='grid grid-cols-1 gap-4 sm:grid-cols-3'>
         <Card size='sm'>
           <CardHeader>
-            <CardDescription>Active tracked</CardDescription>
+            <CardDescription>{m.expirations_card_active()}</CardDescription>
             <CardTitle className='text-2xl tabular-nums'>{activeItems.length}</CardTitle>
           </CardHeader>
         </Card>
         <Card size='sm'>
           <CardHeader>
-            <CardDescription>Expiring within 30d</CardDescription>
+            <CardDescription>{m.expirations_card_soon()}</CardDescription>
             <CardTitle className='text-2xl tabular-nums'>{expiringSoonCount}</CardTitle>
           </CardHeader>
         </Card>
         <Card size='sm'>
           <CardHeader>
-            <CardDescription>Expired / Overdue</CardDescription>
+            <CardDescription>{m.expirations_card_overdue()}</CardDescription>
             <CardTitle className='text-2xl tabular-nums'>{overdueCount}</CardTitle>
           </CardHeader>
         </Card>
@@ -68,8 +69,8 @@ function RouteComponent() {
         items={items}
         settings={settings}
         defaultType='expiration'
-        emptyTitle='No expirations tracked'
-        emptyDescription='Add API tokens, SSL certificates, or documents to get notified before they expire.'
+        emptyTitle={m.expirations_empty_title()}
+        emptyDescription={m.expirations_empty_description()}
         onCreateClick={() => {
           setCreateOpen(true)
         }}

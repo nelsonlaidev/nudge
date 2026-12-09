@@ -21,10 +21,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { listItemsFn } from '@/features/items/functions'
 import { ItemFormDialog } from '@/features/items/item-form-dialog'
 import { ItemList } from '@/features/items/item-list'
-import { ITEM_TYPE_LABELS, utcIsoToLocalParts } from '@/lib/items'
+import { getItemTypeLabel } from '@/lib/i18n'
+import { utcIsoToLocalParts } from '@/lib/items'
 import { cn } from '@/lib/utils'
-
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+import { m } from '@/paraglide/messages'
+import { getLocale } from '@/paraglide/runtime'
 
 export const Route = createFileRoute('/_main/calendar')({
   loader: async () => listItemsFn(),
@@ -33,11 +34,27 @@ export const Route = createFileRoute('/_main/calendar')({
 
 function RouteComponent() {
   const { items, settings, exchangeRates } = Route.useLoaderData()
+  const locale = getLocale()
   const [todayKey] = useState(() => utcIsoToLocalParts(new Date().toISOString(), settings.timezone).date)
 
   const [currentMonth, setCurrentMonth] = useState(() => startOfMonth(new Date()))
   const [selectedDateKey, setSelectedDateKey] = useState(todayKey)
   const [createOpen, setCreateOpen] = useState(false)
+
+  const weekdays = [
+    m.calendar_weekday_sun(),
+    m.calendar_weekday_mon(),
+    m.calendar_weekday_tue(),
+    m.calendar_weekday_wed(),
+    m.calendar_weekday_thu(),
+    m.calendar_weekday_fri(),
+    m.calendar_weekday_sat(),
+  ]
+
+  const monthLabel = new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'long',
+  }).format(currentMonth)
 
   const calendarDays = useMemo(() => {
     const start = startOfWeek(startOfMonth(currentMonth))
@@ -65,17 +82,15 @@ function RouteComponent() {
     <div className='flex flex-col gap-6'>
       <div className='flex flex-wrap items-center justify-between gap-4'>
         <div className='flex flex-col gap-1'>
-          <h1 className='text-2xl font-semibold tracking-tight'>Calendar</h1>
-          <p className='text-sm text-muted-foreground'>
-            Inspect upcoming reminders, expirations, and renewals by date ({settings.timezone}).
-          </p>
+          <h1 className='text-2xl font-semibold tracking-tight'>{m.calendar_title()}</h1>
+          <p className='text-sm text-muted-foreground'>{m.calendar_description({ timezone: settings.timezone })}</p>
         </div>
 
         <div className='flex items-center gap-2'>
           <Button
             variant='outline'
             size='icon-sm'
-            aria-label='Previous month'
+            aria-label={m.calendar_previous_month()}
             onClick={() => {
               setCurrentMonth((month) => subMonths(month, 1))
             }}
@@ -91,12 +106,12 @@ function RouteComponent() {
               setSelectedDateKey(todayKey)
             }}
           >
-            Today
+            {m.calendar_today()}
           </Button>
           <Button
             variant='outline'
             size='icon-sm'
-            aria-label='Next month'
+            aria-label={m.calendar_next_month()}
             onClick={() => {
               setCurrentMonth((month) => addMonths(month, 1))
             }}
@@ -110,19 +125,19 @@ function RouteComponent() {
             }}
           >
             <PlusIcon data-icon='inline-start' />
-            Add on {selectedDateKey}
+            {m.calendar_add_on({ date: selectedDateKey })}
           </Button>
         </div>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>{format(currentMonth, 'MMMM yyyy')}</CardTitle>
-          <CardDescription>Click a day to inspect or add items for that date.</CardDescription>
+          <CardTitle>{monthLabel}</CardTitle>
+          <CardDescription>{m.calendar_grid_description()}</CardDescription>
         </CardHeader>
         <CardContent className='flex flex-col gap-2'>
           <div className='grid grid-cols-7 gap-1 text-center text-xs font-medium text-muted-foreground'>
-            {WEEKDAYS.map((day) => (
+            {weekdays.map((day) => (
               <div key={day} className='py-1'>
                 {day}
               </div>
@@ -171,7 +186,9 @@ function RouteComponent() {
                       </Badge>
                     ))}
                     {dayItems.length > 2 && (
-                      <span className='px-1 text-[11px] text-muted-foreground'>+{dayItems.length - 2} more</span>
+                      <span className='px-1 text-[11px] text-muted-foreground'>
+                        {m.calendar_more_items({ count: dayItems.length - 2 })}
+                      </span>
                     )}
                   </div>
                 </button>
@@ -183,11 +200,14 @@ function RouteComponent() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Items on {selectedDateKey}</CardTitle>
+          <CardTitle>{m.calendar_items_on({ date: selectedDateKey })}</CardTitle>
           <CardDescription>
             {selectedDayItems.length === 0
-              ? 'No active items scheduled for this date.'
-              : `${selectedDayItems.length} active item(s) due on this date (${selectedDayItems.map((i) => ITEM_TYPE_LABELS[i.type]).join(', ')}).`}
+              ? m.calendar_selected_day_empty()
+              : m.calendar_selected_day_summary({
+                  count: selectedDayItems.length,
+                  types: selectedDayItems.map((i) => getItemTypeLabel(i.type)).join(', '),
+                })}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -197,8 +217,8 @@ function RouteComponent() {
             exchangeRates={exchangeRates}
             showTypeColumn
             showAmountColumn
-            emptyTitle='Nothing due on this date'
-            emptyDescription='Pick another date or add a new item scheduled for this day.'
+            emptyTitle={m.calendar_empty_title()}
+            emptyDescription={m.calendar_empty_description()}
             onCreateClick={() => {
               setCreateOpen(true)
             }}

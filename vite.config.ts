@@ -1,3 +1,4 @@
+import { paraglideVitePlugin } from '@inlang/paraglide-js'
 import tailwindcss from '@tailwindcss/vite'
 import { devtools } from '@tanstack/devtools-vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
@@ -13,6 +14,12 @@ export default defineConfig({
   },
   plugins: [
     varlockVitePlugin(),
+    paraglideVitePlugin({
+      project: './project.inlang',
+      outdir: './src/paraglide',
+      emitTsDeclarations: true,
+      strategy: ['cookie', 'preferredLanguage', 'baseLocale'],
+    }),
     tailwindcss(),
     devtools(),
     tanstackStart(),

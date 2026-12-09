@@ -19,27 +19,16 @@ import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toast'
 import { createItemFn, updateItemFn } from '@/features/items/functions'
+import { getItemStatusLabel, getItemTypeLabel, getRecurrenceLabel } from '@/lib/i18n'
 import {
   COMMON_CURRENCIES,
-  ITEM_STATUS_LABELS,
   ITEM_STATUSES,
-  ITEM_TYPE_LABELS,
   ITEM_TYPES,
   localDateTimeToUtcIso,
-  RECURRENCE_LABELS,
   RECURRENCES,
   utcIsoToLocalParts,
 } from '@/lib/items'
-
-const TYPE_OPTIONS = ITEM_TYPES.map((value) => ({ value, label: ITEM_TYPE_LABELS[value] }))
-const STATUS_OPTIONS = ITEM_STATUSES.map((value) => ({ value, label: ITEM_STATUS_LABELS[value] }))
-const RECURRENCE_OPTIONS = RECURRENCES.map((value) => ({ value, label: RECURRENCE_LABELS[value] }))
-
-const TITLE_PLACEHOLDERS: Record<ItemType, string> = {
-  subscription: 'e.g. Hetzner VPS, ChatGPT Plus',
-  expiration: 'e.g. GitHub PAT, Passport, TLS Cert',
-  reminder: 'e.g. Pay credit card bill',
-}
+import { m } from '@/paraglide/messages'
 
 type ItemFormDialogProps = {
   open: boolean
@@ -114,23 +103,32 @@ function ItemFormContent(props: ItemFormContentProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
+  const typeOptions = ITEM_TYPES.map((value) => ({ value, label: getItemTypeLabel(value) }))
+  const statusOptions = ITEM_STATUSES.map((value) => ({ value, label: getItemStatusLabel(value) }))
+  const recurrenceOptions = RECURRENCES.map((value) => ({ value, label: getRecurrenceLabel(value) }))
+  const titlePlaceholders: Record<ItemType, string> = {
+    subscription: m.item_placeholder_subscription(),
+    expiration: m.item_placeholder_expiration(),
+    reminder: m.item_placeholder_reminder(),
+  }
+
   async function handleSubmit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     setErrorMessage(null)
 
     const trimmedTitle = title.trim()
     if (!trimmedTitle) {
-      setErrorMessage('Title is required.')
+      setErrorMessage(m.item_error_title())
       return
     }
     if (!dueDate || !dueTime) {
-      setErrorMessage('Due date and time are required.')
+      setErrorMessage(m.item_error_due())
       return
     }
 
     const parsedLeadDays = Number.parseInt(remindDaysBefore || '0', 10)
     if (Number.isNaN(parsedLeadDays) || parsedLeadDays < 0 || parsedLeadDays > 365) {
-      setErrorMessage('Lead days must be between 0 and 365.')
+      setErrorMessage(m.item_error_lead_days())
       return
     }
 
@@ -140,14 +138,14 @@ function ItemFormContent(props: ItemFormContentProps) {
     if (type === 'subscription') {
       const parsedAmount = Number.parseFloat(amountInput || '0')
       if (Number.isNaN(parsedAmount) || parsedAmount < 0) {
-        setErrorMessage('Enter a valid subscription amount.')
+        setErrorMessage(m.item_error_amount())
         return
       }
       amountCents = Math.round(parsedAmount * 100)
       const upperCurrency = currency.trim().toUpperCase()
       normalizedCurrency = upperCurrency.length > 0 ? upperCurrency : settings.defaultCurrency
       if (!/^[A-Z]{3}$/.test(normalizedCurrency)) {
-        setErrorMessage('Currency must be a 3-letter ISO code (e.g. HKD, USD).')
+        setErrorMessage(m.item_error_currency())
         return
       }
     }
@@ -171,7 +169,7 @@ function ItemFormContent(props: ItemFormContentProps) {
             currency: normalizedCurrency,
           },
         })
-        toast.add({ title: 'Item updated.', type: 'success' })
+        toast.add({ title: m.item_toast_updated(), type: 'success' })
       } else {
         await createItemFn({
           data: {
@@ -185,13 +183,13 @@ function ItemFormContent(props: ItemFormContentProps) {
             currency: normalizedCurrency,
           },
         })
-        toast.add({ title: 'Item created.', type: 'success' })
+        toast.add({ title: m.item_toast_created(), type: 'success' })
       }
 
       onClose()
       await router.invalidate()
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Failed to save item.')
+      setErrorMessage(error instanceof Error ? error.message : m.item_error_save_failed())
     } finally {
       setIsSubmitting(false)
     }
@@ -200,9 +198,9 @@ function ItemFormContent(props: ItemFormContentProps) {
   return (
     <DialogContent className='sm:max-w-lg'>
       <DialogHeader>
-        <DialogTitle>{isEditing ? 'Edit Item' : 'New Item'}</DialogTitle>
+        <DialogTitle>{isEditing ? m.item_dialog_edit_title() : m.item_dialog_new_title()}</DialogTitle>
         <DialogDescription>
-          Schedule in {settings.timezone}. Notifications are sent {remindDaysBefore || '0'} day(s) before due date.
+          {m.item_dialog_description({ timezone: settings.timezone, days: remindDaysBefore || '0' })}
         </DialogDescription>
       </DialogHeader>
 
@@ -210,9 +208,9 @@ function ItemFormContent(props: ItemFormContentProps) {
         <FieldGroup className='gap-4'>
           <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
             <Field>
-              <FieldLabel htmlFor='item-type'>Type</FieldLabel>
+              <FieldLabel htmlFor='item-type'>{m.item_type()}</FieldLabel>
               <Select
-                items={TYPE_OPTIONS}
+                items={typeOptions}
                 value={type}
                 onValueChange={(value) => {
                   if (value) {
@@ -225,7 +223,7 @@ function ItemFormContent(props: ItemFormContentProps) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectGroup>
-                    {TYPE_OPTIONS.map((option) => (
+                    {typeOptions.map((option) => (
                       <SelectItem key={option.value} value={option.value}>
                         {option.label}
                       </SelectItem>
@@ -237,9 +235,9 @@ function ItemFormContent(props: ItemFormContentProps) {
 
             {isEditing ? (
               <Field>
-                <FieldLabel htmlFor='item-status'>Status</FieldLabel>
+                <FieldLabel htmlFor='item-status'>{m.item_status()}</FieldLabel>
                 <Select
-                  items={STATUS_OPTIONS}
+                  items={statusOptions}
                   value={status}
                   onValueChange={(value) => {
                     if (value) {
@@ -252,7 +250,7 @@ function ItemFormContent(props: ItemFormContentProps) {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
-                      {STATUS_OPTIONS.map((option) => (
+                      {statusOptions.map((option) => (
                         <SelectItem key={option.value} value={option.value}>
                           {option.label}
                         </SelectItem>
@@ -263,9 +261,9 @@ function ItemFormContent(props: ItemFormContentProps) {
               </Field>
             ) : (
               <Field>
-                <FieldLabel htmlFor='item-recurrence'>Repeat</FieldLabel>
+                <FieldLabel htmlFor='item-recurrence'>{m.item_repeat()}</FieldLabel>
                 <Select
-                  items={RECURRENCE_OPTIONS}
+                  items={recurrenceOptions}
                   value={recurrence}
                   onValueChange={(value) => {
                     if (value) {
@@ -278,7 +276,7 @@ function ItemFormContent(props: ItemFormContentProps) {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
-                      {RECURRENCE_OPTIONS.map((option) => (
+                      {recurrenceOptions.map((option) => (
                         <SelectItem key={option.value} value={option.value}>
                           {option.label}
                         </SelectItem>
@@ -291,21 +289,21 @@ function ItemFormContent(props: ItemFormContentProps) {
           </div>
 
           <Field>
-            <FieldLabel htmlFor='item-title'>Title</FieldLabel>
+            <FieldLabel htmlFor='item-title'>{m.item_title()}</FieldLabel>
             <Input
               id='item-title'
               value={title}
               onChange={(event) => {
                 setTitle(event.target.value)
               }}
-              placeholder={TITLE_PLACEHOLDERS[type]}
+              placeholder={titlePlaceholders[type]}
               required
             />
           </Field>
 
           <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
             <Field>
-              <FieldLabel htmlFor='item-due-date'>Due Date</FieldLabel>
+              <FieldLabel htmlFor='item-due-date'>{m.item_due_date()}</FieldLabel>
               <Input
                 id='item-due-date'
                 type='date'
@@ -317,7 +315,7 @@ function ItemFormContent(props: ItemFormContentProps) {
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor='item-due-time'>Time ({settings.timezone})</FieldLabel>
+              <FieldLabel htmlFor='item-due-time'>{m.item_due_time({ timezone: settings.timezone })}</FieldLabel>
               <Input
                 id='item-due-time'
                 type='time'
@@ -333,9 +331,9 @@ function ItemFormContent(props: ItemFormContentProps) {
           <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
             {isEditing && (
               <Field>
-                <FieldLabel htmlFor='item-recurrence-edit'>Repeat</FieldLabel>
+                <FieldLabel htmlFor='item-recurrence-edit'>{m.item_repeat()}</FieldLabel>
                 <Select
-                  items={RECURRENCE_OPTIONS}
+                  items={recurrenceOptions}
                   value={recurrence}
                   onValueChange={(value) => {
                     if (value) {
@@ -348,7 +346,7 @@ function ItemFormContent(props: ItemFormContentProps) {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
-                      {RECURRENCE_OPTIONS.map((option) => (
+                      {recurrenceOptions.map((option) => (
                         <SelectItem key={option.value} value={option.value}>
                           {option.label}
                         </SelectItem>
@@ -360,7 +358,7 @@ function ItemFormContent(props: ItemFormContentProps) {
             )}
 
             <Field>
-              <FieldLabel htmlFor='item-lead-days'>Remind Days Before</FieldLabel>
+              <FieldLabel htmlFor='item-lead-days'>{m.item_lead_days()}</FieldLabel>
               <Input
                 id='item-lead-days'
                 type='number'
@@ -371,14 +369,14 @@ function ItemFormContent(props: ItemFormContentProps) {
                   setRemindDaysBefore(event.target.value)
                 }}
               />
-              <FieldDescription>0 sends at the due date/time.</FieldDescription>
+              <FieldDescription>{m.item_lead_days_description()}</FieldDescription>
             </Field>
           </div>
 
           {type === 'subscription' && (
             <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
               <Field>
-                <FieldLabel htmlFor='item-amount'>Amount</FieldLabel>
+                <FieldLabel htmlFor='item-amount'>{m.item_amount()}</FieldLabel>
                 <Input
                   id='item-amount'
                   type='number'
@@ -388,11 +386,11 @@ function ItemFormContent(props: ItemFormContentProps) {
                   onChange={(event) => {
                     setAmountInput(event.target.value)
                   }}
-                  placeholder='0.00'
+                  placeholder={m.item_amount_placeholder()}
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor='item-currency'>Currency</FieldLabel>
+                <FieldLabel htmlFor='item-currency'>{m.item_currency()}</FieldLabel>
                 <Input
                   id='item-currency'
                   list='nudge-currencies'
@@ -401,7 +399,7 @@ function ItemFormContent(props: ItemFormContentProps) {
                   onChange={(event) => {
                     setCurrency(event.target.value.toUpperCase())
                   }}
-                  placeholder='HKD'
+                  placeholder={m.item_currency_placeholder()}
                 />
                 <datalist id='nudge-currencies'>
                   {COMMON_CURRENCIES.map((code) => (
@@ -413,7 +411,7 @@ function ItemFormContent(props: ItemFormContentProps) {
           )}
 
           <Field>
-            <FieldLabel htmlFor='item-notes'>Notes</FieldLabel>
+            <FieldLabel htmlFor='item-notes'>{m.item_notes()}</FieldLabel>
             <Textarea
               id='item-notes'
               rows={2}
@@ -421,7 +419,7 @@ function ItemFormContent(props: ItemFormContentProps) {
               onChange={(event) => {
                 setNotes(event.target.value)
               }}
-              placeholder='Optional details or renewal URL...'
+              placeholder={m.item_notes_placeholder()}
             />
           </Field>
         </FieldGroup>
@@ -430,11 +428,11 @@ function ItemFormContent(props: ItemFormContentProps) {
 
         <DialogFooter>
           <Button type='button' variant='outline' onClick={onClose} disabled={isSubmitting}>
-            Cancel
+            {m.common_cancel()}
           </Button>
           <Button type='submit' disabled={isSubmitting}>
             {isSubmitting && <Spinner data-icon='inline-start' />}
-            {isEditing ? 'Save Changes' : 'Create Item'}
+            {isEditing ? m.item_save_edit() : m.item_save_create()}
           </Button>
         </DialogFooter>
       </form>
