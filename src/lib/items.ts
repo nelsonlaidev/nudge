@@ -1,4 +1,4 @@
-import type { ChannelType, Item, ItemStatus, ItemType, Recurrence } from '@/server/db/schema'
+import type { ChannelType, Item, ItemType, Recurrence } from '@/server/db/schema'
 
 import { addDays, addMonths, addWeeks, addYears, differenceInCalendarDays, subDays } from 'date-fns'
 import * as z from 'zod'
@@ -12,12 +12,6 @@ export const ITEM_TYPE_LABELS: Record<ItemType, string> = {
   reminder: 'Reminder',
   expiration: 'Expiration',
   subscription: 'Subscription',
-}
-
-export const ITEM_STATUS_LABELS: Record<ItemStatus, string> = {
-  active: 'Active',
-  paused: 'Paused',
-  completed: 'Completed',
 }
 
 export const RECURRENCE_LABELS: Record<Recurrence, string> = {
@@ -392,10 +386,10 @@ export function convertSubscriptionSpend(
   }
 }
 
-export function formatCurrency(cents: number, currency: string): string {
+export function formatCurrency(cents: number, currency: string, locale = 'en-US'): string {
   const normalizedCurrency = currency.toUpperCase()
   try {
-    return new Intl.NumberFormat('en-US', {
+    return new Intl.NumberFormat(locale, {
       style: 'currency',
       currency: normalizedCurrency,
     }).format(cents / 100)
@@ -470,13 +464,13 @@ export function utcIsoToLocalParts(isoString: string, timezone: string): { date:
   return { date: parts.dateKey, time: parts.timeKey }
 }
 
-export function formatDateTimeInTz(isoString: string, timezone: string): string {
+export function formatDateTimeInTz(isoString: string, timezone: string, locale = 'en-US'): string {
   const date = new Date(isoString)
   if (Number.isNaN(date.getTime())) {
     return isoString
   }
   const safeTz = isValidTimezone(timezone) ? timezone : DEFAULT_TIMEZONE
-  return new Intl.DateTimeFormat('en-US', {
+  return new Intl.DateTimeFormat(locale, {
     timeZone: safeTz,
     year: 'numeric',
     month: 'short',
@@ -493,17 +487,4 @@ export function getDaysUntil(isoString: string, timezone: string = DEFAULT_TIMEZ
   const dueMidnight = new Date(Date.UTC(dueParts.year, dueParts.month - 1, dueParts.day))
   const nowMidnight = new Date(Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day))
   return differenceInCalendarDays(dueMidnight, nowMidnight)
-}
-
-export function formatDueBadgeLabel(daysUntil: number): string {
-  if (daysUntil < 0) {
-    return `Overdue ${Math.abs(daysUntil)}d`
-  }
-  if (daysUntil === 0) {
-    return 'Due today'
-  }
-  if (daysUntil === 1) {
-    return 'Tomorrow'
-  }
-  return `In ${daysUntil}d`
 }

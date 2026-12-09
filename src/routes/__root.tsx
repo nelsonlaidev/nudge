@@ -4,6 +4,8 @@ import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 
 import { Toaster } from '@/components/ui/toast'
 import { THEME_INIT_SCRIPT } from '@/lib/theme'
+import { m } from '@/paraglide/messages'
+import { getLocale } from '@/paraglide/runtime'
 import appCss from '@/styles/index.css?url'
 
 export const Route = createRootRoute({
@@ -11,7 +13,7 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'nudge — Reminders, Expirations & Subscriptions' },
+      { title: m.app_meta_title() },
     ],
     links: [{ rel: 'stylesheet', href: appCss }],
     scripts: [{ children: THEME_INIT_SCRIPT }],
@@ -27,7 +29,7 @@ function RootDocument(props: RootDocumentProps) {
   const { children } = props
 
   return (
-    <html lang='en' suppressHydrationWarning>
+    <html lang={getLocale()} suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>

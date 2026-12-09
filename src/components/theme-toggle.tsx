@@ -5,12 +5,7 @@ import { MonitorIcon, MoonIcon, SunIcon } from 'lucide-react'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useTheme } from '@/hooks/use-theme'
 import { isTheme } from '@/lib/theme'
-
-const THEME_OPTIONS: Array<{ value: Theme; label: string; icon: typeof SunIcon }> = [
-  { value: 'light', label: 'Light', icon: SunIcon },
-  { value: 'dark', label: 'Dark', icon: MoonIcon },
-  { value: 'system', label: 'System', icon: MonitorIcon },
-]
+import { m } from '@/paraglide/messages'
 
 type ThemeToggleProps = {
   'aria-labelledby'?: string
@@ -21,12 +16,18 @@ export function ThemeToggle(props: ThemeToggleProps) {
   const { 'aria-labelledby': ariaLabelledBy, size = 'sm' } = props
   const { theme, setTheme } = useTheme()
 
+  const themeOptions: Array<{ value: Theme; label: string; icon: typeof SunIcon }> = [
+    { value: 'light', label: m.theme_light(), icon: SunIcon },
+    { value: 'dark', label: m.theme_dark(), icon: MoonIcon },
+    { value: 'system', label: m.theme_system(), icon: MonitorIcon },
+  ]
+
   return (
     <ToggleGroup
       variant='outline'
       size={size}
       spacing={0}
-      aria-label={ariaLabelledBy ? undefined : 'Color theme'}
+      aria-label={ariaLabelledBy ? undefined : m.theme_aria_label()}
       aria-labelledby={ariaLabelledBy}
       value={[theme]}
       onValueChange={(nextValues) => {
@@ -36,7 +37,7 @@ export function ThemeToggle(props: ThemeToggleProps) {
         }
       }}
     >
-      {THEME_OPTIONS.map((option) => {
+      {themeOptions.map((option) => {
         const Icon = option.icon
         return (
           <ToggleGroupItem key={option.value} value={option.value} aria-label={option.label} title={option.label}>

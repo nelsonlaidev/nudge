@@ -4,6 +4,7 @@ import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { BellRingIcon, PencilIcon, PlayIcon, PlusIcon, SendIcon, TrashIcon } from 'lucide-react'
 import { useState } from 'react'
 
+import { LocaleSwitcher } from '@/components/locale-switcher'
 import { ThemeToggle } from '@/components/theme-toggle'
 import {
   AlertDialog,
@@ -36,6 +37,8 @@ import {
   updateSettingsFn,
 } from '@/features/settings/functions'
 import { CHANNEL_TYPE_LABELS, COMMON_CURRENCIES, COMMON_TIMEZONES, formatDateTimeInTz } from '@/lib/items'
+import { m } from '@/paraglide/messages'
+import { getLocale } from '@/paraglide/runtime'
 
 export const Route = createFileRoute('/_main/settings')({
   loader: async () => getSettingsDataFn(),
@@ -45,6 +48,7 @@ export const Route = createFileRoute('/_main/settings')({
 function RouteComponent() {
   const { settings, channels, logs } = Route.useLoaderData()
   const router = useRouter()
+  const locale = getLocale()
 
   const [timezone, setTimezone] = useState(settings.timezone)
   const [defaultRemindTime, setDefaultRemindTime] = useState(settings.defaultRemindTime)
@@ -70,10 +74,10 @@ function RouteComponent() {
           defaultCurrency: defaultCurrency.trim().toUpperCase(),
         },
       })
-      toast.add({ title: 'Preferences saved.', type: 'success' })
+      toast.add({ title: m.settings_save_toast(), type: 'success' })
       await router.invalidate()
     } catch (error) {
-      setSettingsError(error instanceof Error ? error.message : 'Failed to save preferences.')
+      setSettingsError(error instanceof Error ? error.message : m.settings_save_failed())
     } finally {
       setSavingSettings(false)
     }
@@ -102,13 +106,15 @@ function RouteComponent() {
 
       await updateChannelFn({ data: payload })
       toast.add({
-        title: checked ? `Enabled "${channel.name}".` : `Disabled "${channel.name}".`,
+        title: checked
+          ? m.settings_channel_toast_enabled({ name: channel.name })
+          : m.settings_channel_toast_disabled({ name: channel.name }),
         type: 'success',
       })
       await router.invalidate()
     } catch (error) {
       toast.add({
-        title: error instanceof Error ? error.message : 'Failed to update channel.',
+        title: error instanceof Error ? error.message : m.settings_channel_update_failed(),
         type: 'error',
       })
     } finally {
@@ -121,14 +127,14 @@ function RouteComponent() {
     try {
       const result = await testChannelFn({ data: { id: channel.id } })
       if (result.ok) {
-        toast.add({ title: `Test sent to "${channel.name}".`, type: 'success' })
+        toast.add({ title: m.settings_channel_toast_tested({ name: channel.name }), type: 'success' })
       } else {
-        toast.add({ title: result.error ?? 'Failed to send test.', type: 'error' })
+        toast.add({ title: result.error ?? m.settings_channel_test_failed(), type: 'error' })
       }
       await router.invalidate()
     } catch (error) {
       toast.add({
-        title: error instanceof Error ? error.message : 'Failed to send test.',
+        title: error instanceof Error ? error.message : m.settings_channel_test_failed(),
         type: 'error',
       })
     } finally {
@@ -145,11 +151,11 @@ function RouteComponent() {
     try {
       await deleteChannelFn({ data: { id: target.id } })
       setDeletingChannel(null)
-      toast.add({ title: `Deleted "${target.name}".`, type: 'success' })
+      toast.add({ title: m.settings_channel_toast_deleted({ name: target.name }), type: 'success' })
       await router.invalidate()
     } catch (error) {
       toast.add({
-        title: error instanceof Error ? error.message : 'Failed to delete channel.',
+        title: error instanceof Error ? error.message : m.settings_channel_delete_failed(),
         type: 'error',
       })
     } finally {
@@ -162,17 +168,21 @@ function RouteComponent() {
     try {
       const summary = await runSchedulerNowFn()
       if (summary.skippedNoChannels) {
-        toast.add({ title: 'No enabled notification channels.', type: 'warning' })
+        toast.add({ title: m.settings_scheduler_no_channels(), type: 'warning' })
       } else {
         toast.add({
-          title: `Processed ${summary.processed} item(s): ${summary.sent} sent, ${summary.failed} failed.`,
+          title: m.settings_scheduler_summary({
+            processed: summary.processed,
+            sent: summary.sent,
+            failed: summary.failed,
+          }),
           type: summary.failed > 0 ? 'warning' : 'success',
         })
       }
       await router.invalidate()
     } catch (error) {
       toast.add({
-        title: error instanceof Error ? error.message : 'Scheduler run failed.',
+        title: error instanceof Error ? error.message : m.settings_scheduler_failed(),
         type: 'error',
       })
     } finally {
@@ -183,22 +193,20 @@ function RouteComponent() {
   return (
     <div className='flex flex-col gap-6'>
       <div className='flex flex-col gap-1'>
-        <h1 className='text-2xl font-semibold tracking-tight'>Settings</h1>
-        <p className='text-sm text-muted-foreground'>
-          Configure timezone, defaults, Discord/Telegram channels, and inspect delivery logs.
-        </p>
+        <h1 className='text-2xl font-semibold tracking-tight'>{m.settings_title()}</h1>
+        <p className='text-sm text-muted-foreground'>{m.settings_description()}</p>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>General Preferences</CardTitle>
-          <CardDescription>Used for display formatting and default values when creating items.</CardDescription>
+          <CardTitle>{m.settings_general_title()}</CardTitle>
+          <CardDescription>{m.settings_general_description()}</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSaveSettings} className='flex flex-col gap-5'>
             <FieldGroup className='grid grid-cols-1 gap-4 sm:grid-cols-3'>
               <Field>
-                <FieldLabel htmlFor='settings-timezone'>Timezone</FieldLabel>
+                <FieldLabel htmlFor='settings-timezone'>{m.settings_timezone()}</FieldLabel>
                 <Input
                   id='settings-timezone'
                   list='nudge-timezones'
@@ -206,7 +214,7 @@ function RouteComponent() {
                   onChange={(event) => {
                     setTimezone(event.target.value)
                   }}
-                  placeholder='Asia/Hong_Kong'
+                  placeholder={m.settings_timezone_placeholder()}
                   required
                 />
                 <datalist id='nudge-timezones'>
@@ -214,11 +222,11 @@ function RouteComponent() {
                     <option key={tz} value={tz} />
                   ))}
                 </datalist>
-                <FieldDescription>IANA timezone (e.g. Asia/Hong_Kong).</FieldDescription>
+                <FieldDescription>{m.settings_timezone_description()}</FieldDescription>
               </Field>
 
               <Field>
-                <FieldLabel htmlFor='settings-remind-time'>Default Reminder Time</FieldLabel>
+                <FieldLabel htmlFor='settings-remind-time'>{m.settings_remind_time()}</FieldLabel>
                 <Input
                   id='settings-remind-time'
                   type='time'
@@ -228,11 +236,11 @@ function RouteComponent() {
                   }}
                   required
                 />
-                <FieldDescription>Pre-filled time for new items.</FieldDescription>
+                <FieldDescription>{m.settings_remind_time_description()}</FieldDescription>
               </Field>
 
               <Field>
-                <FieldLabel htmlFor='settings-currency'>Default Currency</FieldLabel>
+                <FieldLabel htmlFor='settings-currency'>{m.settings_currency()}</FieldLabel>
                 <Input
                   id='settings-currency'
                   list='nudge-default-currencies'
@@ -241,7 +249,7 @@ function RouteComponent() {
                   onChange={(event) => {
                     setDefaultCurrency(event.target.value.toUpperCase())
                   }}
-                  placeholder='HKD'
+                  placeholder={m.settings_currency_placeholder()}
                   required
                 />
                 <datalist id='nudge-default-currencies'>
@@ -249,7 +257,7 @@ function RouteComponent() {
                     <option key={code} value={code} />
                   ))}
                 </datalist>
-                <FieldDescription>3-letter ISO currency code.</FieldDescription>
+                <FieldDescription>{m.settings_currency_description()}</FieldDescription>
               </Field>
             </FieldGroup>
 
@@ -258,28 +266,38 @@ function RouteComponent() {
             <div className='flex justify-end'>
               <Button type='submit' disabled={savingSettings}>
                 {savingSettings && <Spinner data-icon='inline-start' />}
-                Save Preferences
+                {m.settings_save_preferences()}
               </Button>
             </div>
           </form>
 
           <Separator className='my-5' />
 
-          <Field orientation='horizontal' className='justify-between'>
-            <div className='flex flex-col gap-1'>
-              <FieldTitle id='appearance-theme-label'>Appearance</FieldTitle>
-              <FieldDescription>Choose light, dark, or match your system preference.</FieldDescription>
-            </div>
-            <ThemeToggle aria-labelledby='appearance-theme-label' />
-          </Field>
+          <div className='flex flex-col gap-4'>
+            <Field orientation='horizontal' className='justify-between'>
+              <div className='flex flex-col gap-1'>
+                <FieldTitle id='appearance-theme-label'>{m.settings_appearance_title()}</FieldTitle>
+                <FieldDescription>{m.settings_appearance_description()}</FieldDescription>
+              </div>
+              <ThemeToggle aria-labelledby='appearance-theme-label' />
+            </Field>
+
+            <Field orientation='horizontal' className='justify-between'>
+              <div className='flex flex-col gap-1'>
+                <FieldTitle id='appearance-language-label'>{m.settings_language_title()}</FieldTitle>
+                <FieldDescription>{m.settings_language_description()}</FieldDescription>
+              </div>
+              <LocaleSwitcher aria-labelledby='appearance-language-label' size='default' />
+            </Field>
+          </div>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-4'>
           <div className='flex flex-col gap-1'>
-            <CardTitle>Notification Channels</CardTitle>
-            <CardDescription>All enabled channels receive due reminders every minute.</CardDescription>
+            <CardTitle>{m.settings_channels_title()}</CardTitle>
+            <CardDescription>{m.settings_channels_description()}</CardDescription>
           </div>
           <Button
             onClick={() => {
@@ -288,7 +306,7 @@ function RouteComponent() {
             }}
           >
             <PlusIcon data-icon='inline-start' />
-            Add Channel
+            {m.settings_add_channel()}
           </Button>
         </CardHeader>
         <CardContent>
@@ -298,8 +316,8 @@ function RouteComponent() {
                 <EmptyMedia variant='icon'>
                   <BellRingIcon />
                 </EmptyMedia>
-                <EmptyTitle>No channels configured</EmptyTitle>
-                <EmptyDescription>Add a Discord webhook or Telegram bot to receive nudges.</EmptyDescription>
+                <EmptyTitle>{m.settings_channels_empty_title()}</EmptyTitle>
+                <EmptyDescription>{m.settings_channels_empty_description()}</EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
                 <Button
@@ -309,7 +327,7 @@ function RouteComponent() {
                   }}
                 >
                   <PlusIcon data-icon='inline-start' />
-                  Add Channel
+                  {m.settings_add_channel()}
                 </Button>
               </EmptyContent>
             </Empty>
@@ -326,7 +344,7 @@ function RouteComponent() {
                       <Switch
                         checked={channel.enabled}
                         disabled={isBusy}
-                        aria-label={`Enable ${channel.name}`}
+                        aria-label={m.settings_channel_enable_aria({ name: channel.name })}
                         onCheckedChange={(checked) => {
                           void handleToggleChannel(channel, checked)
                         }}
@@ -337,7 +355,7 @@ function RouteComponent() {
                           <Badge variant='outline'>{CHANNEL_TYPE_LABELS[channel.type]}</Badge>
                         </div>
                         <span className='text-xs text-muted-foreground'>
-                          {channel.enabled ? 'Active for scheduled notifications' : 'Paused'}
+                          {channel.enabled ? m.settings_channel_active() : m.settings_channel_paused()}
                         </span>
                       </div>
                     </div>
@@ -352,14 +370,14 @@ function RouteComponent() {
                         }}
                       >
                         {isBusy ? <Spinner data-icon='inline-start' /> : <SendIcon data-icon='inline-start' />}
-                        Send Test
+                        {m.settings_send_test()}
                       </Button>
 
                       <Button
                         variant='ghost'
                         size='icon-sm'
                         disabled={isBusy}
-                        aria-label={`Edit ${channel.name}`}
+                        aria-label={m.settings_channel_edit_aria({ name: channel.name })}
                         onClick={() => {
                           setEditingChannel(channel)
                           setChannelDialogOpen(true)
@@ -372,7 +390,7 @@ function RouteComponent() {
                         variant='ghost'
                         size='icon-sm'
                         disabled={isBusy}
-                        aria-label={`Delete ${channel.name}`}
+                        aria-label={m.settings_channel_delete_aria({ name: channel.name })}
                         onClick={() => {
                           setDeletingChannel(channel)
                         }}
@@ -391,8 +409,8 @@ function RouteComponent() {
       <Card>
         <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-4'>
           <div className='flex flex-col gap-1'>
-            <CardTitle>Notification Logs</CardTitle>
-            <CardDescription>Recent 50 delivery attempts with status, retry count, and errors.</CardDescription>
+            <CardTitle>{m.settings_logs_title()}</CardTitle>
+            <CardDescription>{m.settings_logs_description()}</CardDescription>
           </div>
           <Button
             variant='outline'
@@ -402,15 +420,15 @@ function RouteComponent() {
             }}
           >
             {runningScheduler ? <Spinner data-icon='inline-start' /> : <PlayIcon data-icon='inline-start' />}
-            Run Scheduler Now
+            {m.settings_run_scheduler()}
           </Button>
         </CardHeader>
         <CardContent>
           {logs.length === 0 ? (
             <Empty className='border py-8'>
               <EmptyHeader>
-                <EmptyTitle>No logs recorded</EmptyTitle>
-                <EmptyDescription>Test a channel or wait for a due item to see delivery history.</EmptyDescription>
+                <EmptyTitle>{m.settings_logs_empty_title()}</EmptyTitle>
+                <EmptyDescription>{m.settings_logs_empty_description()}</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
@@ -418,12 +436,12 @@ function RouteComponent() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Item</TableHead>
-                    <TableHead>Channel</TableHead>
-                    <TableHead>Attempts</TableHead>
-                    <TableHead>Sent At</TableHead>
-                    <TableHead>Error</TableHead>
+                    <TableHead>{m.settings_logs_col_status()}</TableHead>
+                    <TableHead>{m.settings_logs_col_item()}</TableHead>
+                    <TableHead>{m.settings_logs_col_channel()}</TableHead>
+                    <TableHead>{m.settings_logs_col_attempts()}</TableHead>
+                    <TableHead>{m.settings_logs_col_sent_at()}</TableHead>
+                    <TableHead>{m.settings_logs_col_error()}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -436,7 +454,7 @@ function RouteComponent() {
                       <TableCell>{log.channelName}</TableCell>
                       <TableCell className='tabular-nums'>{log.attempts}</TableCell>
                       <TableCell className='whitespace-nowrap text-muted-foreground'>
-                        {formatDateTimeInTz(log.sentAt, settings.timezone)}
+                        {formatDateTimeInTz(log.sentAt, settings.timezone, locale)}
                       </TableCell>
                       <TableCell className='max-w-xs truncate text-xs text-muted-foreground'>
                         {log.error ?? '—'}
@@ -471,20 +489,20 @@ function RouteComponent() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete channel?</AlertDialogTitle>
+            <AlertDialogTitle>{m.settings_channel_delete_title()}</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes "{deletingChannel?.name}". Existing delivery logs will remain intact.
+              {m.settings_channel_delete_description({ name: deletingChannel?.name ?? '' })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
             <AlertDialogAction
               variant='destructive'
               onClick={() => {
                 void handleConfirmDeleteChannel()
               }}
             >
-              Delete
+              {m.common_delete()}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -23,17 +23,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { toast } from '@/components/ui/toast'
 import { completeOrAdvanceItemFn, deleteItemFn, toggleItemStatusFn } from '@/features/items/functions'
 import { ItemFormDialog } from '@/features/items/item-form-dialog'
-import {
-  convertCentsToBase,
-  DEFAULT_CURRENCY,
-  formatCurrency,
-  formatDateTimeInTz,
-  formatDueBadgeLabel,
-  getDaysUntil,
-  ITEM_STATUS_LABELS,
-  ITEM_TYPE_LABELS,
-  RECURRENCE_LABELS,
-} from '@/lib/items'
+import { getItemStatusLabel, getItemTypeLabel, getLocalizedDueBadgeLabel, getRecurrenceLabel } from '@/lib/i18n'
+import { convertCentsToBase, DEFAULT_CURRENCY, formatCurrency, formatDateTimeInTz, getDaysUntil } from '@/lib/items'
+import { m } from '@/paraglide/messages'
+import { getLocale } from '@/paraglide/runtime'
 
 function getDueBadgeVariant(daysUntil: number): 'destructive' | 'default' | 'secondary' {
   if (daysUntil < 0) {
@@ -64,6 +57,7 @@ type AmountCellProps = {
 
 function AmountCell(props: AmountCellProps) {
   const { amountCents, currency, defaultCurrency, exchangeRates } = props
+  const locale = getLocale()
   const convertedCents =
     currency.toUpperCase() === defaultCurrency.toUpperCase()
       ? null
@@ -71,9 +65,11 @@ function AmountCell(props: AmountCellProps) {
 
   return (
     <div className='flex flex-col gap-0.5'>
-      <span className='font-medium'>{formatCurrency(amountCents, currency)}</span>
+      <span className='font-medium'>{formatCurrency(amountCents, currency, locale)}</span>
       {convertedCents !== null && (
-        <span className='text-xs text-muted-foreground'>≈ {formatCurrency(convertedCents, defaultCurrency)}</span>
+        <span className='text-xs text-muted-foreground'>
+          ≈ {formatCurrency(convertedCents, defaultCurrency, locale)}
+        </span>
       )}
     </div>
   )
@@ -105,6 +101,7 @@ export function ItemList(props: ItemListProps) {
   } = props
 
   const router = useRouter()
+  const locale = getLocale()
   const [editingItem, setEditingItem] = useState<Item | null>(null)
   const [deletingItem, setDeletingItem] = useState<Item | null>(null)
   const [busyItemId, setBusyItemId] = useState<number | null>(null)
@@ -114,13 +111,16 @@ export function ItemList(props: ItemListProps) {
     try {
       await completeOrAdvanceItemFn({ data: { id: item.id } })
       toast.add({
-        title: item.recurrence === 'none' ? `Completed "${item.title}".` : `Advanced "${item.title}" to next cycle.`,
+        title:
+          item.recurrence === 'none'
+            ? m.item_toast_completed({ title: item.title })
+            : m.item_toast_advanced({ title: item.title }),
         type: 'success',
       })
       await router.invalidate()
     } catch (error) {
       toast.add({
-        title: error instanceof Error ? error.message : 'Action failed.',
+        title: error instanceof Error ? error.message : m.item_error_action_failed(),
         type: 'error',
       })
     } finally {
@@ -134,13 +134,16 @@ export function ItemList(props: ItemListProps) {
     try {
       await toggleItemStatusFn({ data: { id: item.id, status: nextStatus } })
       toast.add({
-        title: nextStatus === 'paused' ? `Paused "${item.title}".` : `Resumed "${item.title}".`,
+        title:
+          nextStatus === 'paused'
+            ? m.item_toast_paused({ title: item.title })
+            : m.item_toast_resumed({ title: item.title }),
         type: 'success',
       })
       await router.invalidate()
     } catch (error) {
       toast.add({
-        title: error instanceof Error ? error.message : 'Failed to update status.',
+        title: error instanceof Error ? error.message : m.item_error_status_failed(),
         type: 'error',
       })
     } finally {
@@ -157,11 +160,11 @@ export function ItemList(props: ItemListProps) {
     try {
       await deleteItemFn({ data: { id: target.id } })
       setDeletingItem(null)
-      toast.add({ title: `Deleted "${target.title}".`, type: 'success' })
+      toast.add({ title: m.item_toast_deleted({ title: target.title }), type: 'success' })
       await router.invalidate()
     } catch (error) {
       toast.add({
-        title: error instanceof Error ? error.message : 'Failed to delete item.',
+        title: error instanceof Error ? error.message : m.item_delete_failed(),
         type: 'error',
       })
     } finally {
@@ -183,7 +186,7 @@ export function ItemList(props: ItemListProps) {
           <EmptyContent>
             <Button onClick={onCreateClick}>
               <PlusIcon data-icon='inline-start' />
-              Add {ITEM_TYPE_LABELS[defaultType]}
+              {m.item_empty_add({ type: getItemTypeLabel(defaultType) })}
             </Button>
           </EmptyContent>
         )}
@@ -197,20 +200,21 @@ export function ItemList(props: ItemListProps) {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Item</TableHead>
-              {showTypeColumn && <TableHead>Type</TableHead>}
-              <TableHead>Due</TableHead>
-              <TableHead>Repeat</TableHead>
-              {showAmountColumn && <TableHead>Amount</TableHead>}
-              <TableHead>Status</TableHead>
-              <TableHead className='text-right'>Actions</TableHead>
+              <TableHead>{m.item_col_item()}</TableHead>
+              {showTypeColumn && <TableHead>{m.item_col_type()}</TableHead>}
+              <TableHead>{m.item_col_due()}</TableHead>
+              <TableHead>{m.item_col_repeat()}</TableHead>
+              {showAmountColumn && <TableHead>{m.item_col_amount()}</TableHead>}
+              <TableHead>{m.item_col_status()}</TableHead>
+              <TableHead className='text-right'>{m.common_actions()}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {items.map((item) => {
               const daysUntil = getDaysUntil(item.dueAt, settings.timezone)
               const isBusy = busyItemId === item.id
-              const completeActionLabel = item.recurrence === 'none' ? 'Mark completed' : 'Advance to next cycle'
+              const completeActionLabel =
+                item.recurrence === 'none' ? m.item_action_complete() : m.item_action_advance()
 
               return (
                 <TableRow key={item.id}>
@@ -223,21 +227,23 @@ export function ItemList(props: ItemListProps) {
 
                   {showTypeColumn && (
                     <TableCell>
-                      <Badge variant='outline'>{ITEM_TYPE_LABELS[item.type]}</Badge>
+                      <Badge variant='outline'>{getItemTypeLabel(item.type)}</Badge>
                     </TableCell>
                   )}
 
                   <TableCell className='whitespace-nowrap'>
                     <div className='flex flex-col gap-0.5'>
-                      <span className='text-sm'>{formatDateTimeInTz(item.dueAt, settings.timezone)}</span>
+                      <span className='text-sm'>{formatDateTimeInTz(item.dueAt, settings.timezone, locale)}</span>
                       {item.remindDaysBefore > 0 && (
-                        <span className='text-xs text-muted-foreground'>Notify {item.remindDaysBefore}d before</span>
+                        <span className='text-xs text-muted-foreground'>
+                          {m.item_notify_before({ days: item.remindDaysBefore })}
+                        </span>
                       )}
                     </div>
                   </TableCell>
 
                   <TableCell className='whitespace-nowrap'>
-                    <span className='text-sm text-muted-foreground'>{RECURRENCE_LABELS[item.recurrence]}</span>
+                    <span className='text-sm text-muted-foreground'>{getRecurrenceLabel(item.recurrence)}</span>
                   </TableCell>
 
                   {showAmountColumn && (
@@ -257,9 +263,9 @@ export function ItemList(props: ItemListProps) {
 
                   <TableCell className='whitespace-nowrap'>
                     {item.status === 'active' ? (
-                      <Badge variant={getDueBadgeVariant(daysUntil)}>{formatDueBadgeLabel(daysUntil)}</Badge>
+                      <Badge variant={getDueBadgeVariant(daysUntil)}>{getLocalizedDueBadgeLabel(daysUntil)}</Badge>
                     ) : (
-                      <Badge variant='outline'>{ITEM_STATUS_LABELS[item.status]}</Badge>
+                      <Badge variant='outline'>{getItemStatusLabel(item.status)}</Badge>
                     )}
                   </TableCell>
 
@@ -285,8 +291,8 @@ export function ItemList(props: ItemListProps) {
                           variant='ghost'
                           size='icon-sm'
                           disabled={isBusy}
-                          title={item.status === 'paused' ? 'Resume' : 'Pause'}
-                          aria-label={item.status === 'paused' ? 'Resume' : 'Pause'}
+                          title={item.status === 'paused' ? m.common_resume() : m.common_pause()}
+                          aria-label={item.status === 'paused' ? m.common_resume() : m.common_pause()}
                           onClick={() => {
                             void handleTogglePause(item)
                           }}
@@ -299,8 +305,8 @@ export function ItemList(props: ItemListProps) {
                         variant='ghost'
                         size='icon-sm'
                         disabled={isBusy}
-                        title='Edit'
-                        aria-label={`Edit ${item.title}`}
+                        title={m.common_edit()}
+                        aria-label={m.item_edit_aria({ title: item.title })}
                         onClick={() => {
                           setEditingItem(item)
                         }}
@@ -312,8 +318,8 @@ export function ItemList(props: ItemListProps) {
                         variant='ghost'
                         size='icon-sm'
                         disabled={isBusy}
-                        title='Delete'
-                        aria-label={`Delete ${item.title}`}
+                        title={m.common_delete()}
+                        aria-label={m.item_delete_aria({ title: item.title })}
                         onClick={() => {
                           setDeletingItem(item)
                         }}
@@ -350,20 +356,20 @@ export function ItemList(props: ItemListProps) {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete item?</AlertDialogTitle>
+            <AlertDialogTitle>{m.item_delete_title()}</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes "{deletingItem?.title}". Past notification logs will be preserved.
+              {m.item_delete_description({ title: deletingItem?.title ?? '' })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{m.common_cancel()}</AlertDialogCancel>
             <AlertDialogAction
               variant='destructive'
               onClick={() => {
                 void handleConfirmDelete()
               }}
             >
-              Delete
+              {m.common_delete()}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

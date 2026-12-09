@@ -19,24 +19,34 @@ import {
   formatDateTimeInTz,
   getDaysUntil,
 } from '@/lib/items'
+import { m } from '@/paraglide/messages'
+import { getLocale } from '@/paraglide/runtime'
 
-function formatSpendMeta(converted: ConvertedSpendSummary, period: 'monthly' | 'yearly'): string {
+function formatSpendMeta(converted: ConvertedSpendSummary, period: 'monthly' | 'yearly', locale: string): string {
   const parts: string[] = []
   if (converted.convertedCurrencies.length > 0) {
-    const rateLabel = converted.rateDate ? ` · Rates ${converted.rateDate}` : ''
-    const staleLabel = converted.stale ? ' (cached)' : ''
-    parts.push(`Includes ${converted.convertedCurrencies.join(', ')}${rateLabel}${staleLabel}`)
+    const rate = converted.rateDate ? m.overview_spend_rate_date({ date: converted.rateDate }) : ''
+    const stale = converted.stale ? m.overview_spend_cached() : ''
+    parts.push(
+      m.overview_spend_includes({
+        currencies: converted.convertedCurrencies.join(', '),
+        rate,
+        stale,
+      }),
+    )
   }
   if (converted.unconverted.length > 0) {
     const extra = converted.unconverted
-      .map((entry) => formatCurrency(period === 'monthly' ? entry.monthlyCents : entry.yearlyCents, entry.currency))
+      .map((entry) =>
+        formatCurrency(period === 'monthly' ? entry.monthlyCents : entry.yearlyCents, entry.currency, locale),
+      )
       .join(', ')
-    parts.push(`Unconverted: ${extra}`)
+    parts.push(m.overview_spend_unconverted({ extra }))
   }
   if (parts.length > 0) {
     return parts.join(' · ')
   }
-  return period === 'monthly' ? 'Normalized across active subs' : 'Estimated annual total'
+  return period === 'monthly' ? m.overview_spend_monthly_fallback() : m.overview_spend_yearly_fallback()
 }
 
 export const Route = createFileRoute('/_main/')({
@@ -46,6 +56,7 @@ export const Route = createFileRoute('/_main/')({
 
 function RouteComponent() {
   const { items, settings, exchangeRates, channelCount, recentLogs } = Route.useLoaderData()
+  const locale = getLocale()
   const [createOpen, setCreateOpen] = useState(false)
 
   const activeItems = items.filter((item) => item.status === 'active')
@@ -59,10 +70,8 @@ function RouteComponent() {
     <div className='flex flex-col gap-6'>
       <div className='flex flex-wrap items-center justify-between gap-4'>
         <div className='flex flex-col gap-1'>
-          <h1 className='text-2xl font-semibold tracking-tight'>Overview</h1>
-          <p className='text-sm text-muted-foreground'>
-            Upcoming reminders, expirations, and subscription spend ({settings.timezone}).
-          </p>
+          <h1 className='text-2xl font-semibold tracking-tight'>{m.overview_title()}</h1>
+          <p className='text-sm text-muted-foreground'>{m.overview_description({ timezone: settings.timezone })}</p>
         </div>
 
         <Button
@@ -71,20 +80,18 @@ function RouteComponent() {
           }}
         >
           <PlusIcon data-icon='inline-start' />
-          New Item
+          {m.common_new_item()}
         </Button>
       </div>
 
       {channelCount === 0 && (
         <Alert>
           <AlertTriangleIcon />
-          <AlertTitle>No notification channel enabled</AlertTitle>
-          <AlertDescription>
-            Add a Discord webhook or Telegram bot in Settings to start receiving reminder notifications.
-          </AlertDescription>
+          <AlertTitle>{m.overview_no_channels_title()}</AlertTitle>
+          <AlertDescription>{m.overview_no_channels_description()}</AlertDescription>
           <AlertAction>
             <Button variant='outline' size='sm' render={<Link to='/settings' />} nativeButton={false}>
-              Configure
+              {m.overview_no_channels_action()}
             </Button>
           </AlertAction>
         </Alert>
@@ -93,55 +100,57 @@ function RouteComponent() {
       <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'>
         <Card size='sm'>
           <CardHeader>
-            <CardDescription>Due within 7 days</CardDescription>
+            <CardDescription>{m.overview_due_within_7d()}</CardDescription>
             <CardTitle className='text-2xl tabular-nums'>{dueSoonItems.length}</CardTitle>
           </CardHeader>
           <CardContent className='text-xs text-muted-foreground'>
-            {overdueCount > 0 ? `${overdueCount} overdue` : 'Nothing overdue'}
+            {overdueCount > 0 ? m.overview_due_overdue_count({ count: overdueCount }) : m.overview_due_none_overdue()}
           </CardContent>
         </Card>
 
         <Card size='sm'>
           <CardHeader>
-            <CardDescription>Active items</CardDescription>
+            <CardDescription>{m.overview_active_items()}</CardDescription>
             <CardTitle className='text-2xl tabular-nums'>{activeItems.length}</CardTitle>
           </CardHeader>
           <CardContent className='text-xs text-muted-foreground'>
-            {activeItems.filter((i) => i.type === 'reminder').length} reminders ·{' '}
-            {activeItems.filter((i) => i.type === 'expiration').length} expirations ·{' '}
-            {activeItems.filter((i) => i.type === 'subscription').length} subs
+            {m.overview_active_breakdown({
+              reminders: activeItems.filter((i) => i.type === 'reminder').length,
+              expirations: activeItems.filter((i) => i.type === 'expiration').length,
+              subscriptions: activeItems.filter((i) => i.type === 'subscription').length,
+            })}
           </CardContent>
         </Card>
 
         <Card size='sm'>
           <CardHeader>
-            <CardDescription>Monthly spend</CardDescription>
+            <CardDescription>{m.overview_monthly_spend()}</CardDescription>
             <CardTitle className='text-2xl tabular-nums'>
-              {formatCurrency(convertedSpend.monthlyCents, convertedSpend.baseCurrency)}
+              {formatCurrency(convertedSpend.monthlyCents, convertedSpend.baseCurrency, locale)}
             </CardTitle>
           </CardHeader>
           <CardContent className='text-xs text-muted-foreground'>
-            {formatSpendMeta(convertedSpend, 'monthly')}
+            {formatSpendMeta(convertedSpend, 'monthly', locale)}
           </CardContent>
         </Card>
 
         <Card size='sm'>
           <CardHeader>
-            <CardDescription>Yearly spend</CardDescription>
+            <CardDescription>{m.overview_yearly_spend()}</CardDescription>
             <CardTitle className='text-2xl tabular-nums'>
-              {formatCurrency(convertedSpend.yearlyCents, convertedSpend.baseCurrency)}
+              {formatCurrency(convertedSpend.yearlyCents, convertedSpend.baseCurrency, locale)}
             </CardTitle>
           </CardHeader>
           <CardContent className='text-xs text-muted-foreground'>
-            {formatSpendMeta(convertedSpend, 'yearly')}
+            {formatSpendMeta(convertedSpend, 'yearly', locale)}
           </CardContent>
         </Card>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Upcoming</CardTitle>
-          <CardDescription>Active reminders, expirations, and subscriptions sorted by due date.</CardDescription>
+          <CardTitle>{m.overview_upcoming_title()}</CardTitle>
+          <CardDescription>{m.overview_upcoming_description()}</CardDescription>
         </CardHeader>
         <CardContent>
           <ItemList
@@ -150,8 +159,8 @@ function RouteComponent() {
             exchangeRates={exchangeRates}
             showTypeColumn
             showAmountColumn
-            emptyTitle='Nothing scheduled yet'
-            emptyDescription='Create your first reminder, expiration, or subscription to start tracking.'
+            emptyTitle={m.overview_upcoming_empty_title()}
+            emptyDescription={m.overview_upcoming_empty_description()}
             onCreateClick={() => {
               setCreateOpen(true)
             }}
@@ -161,8 +170,8 @@ function RouteComponent() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Recent Notifications</CardTitle>
-          <CardDescription>Latest delivery attempts from the background scheduler and channel tests.</CardDescription>
+          <CardTitle>{m.overview_recent_notifications_title()}</CardTitle>
+          <CardDescription>{m.overview_recent_notifications_description()}</CardDescription>
         </CardHeader>
         <CardContent>
           {recentLogs.length === 0 ? (
@@ -171,8 +180,8 @@ function RouteComponent() {
                 <EmptyMedia variant='icon'>
                   <BellRingIcon />
                 </EmptyMedia>
-                <EmptyTitle>No deliveries yet</EmptyTitle>
-                <EmptyDescription>Notification delivery logs will appear here once nudges are sent.</EmptyDescription>
+                <EmptyTitle>{m.overview_recent_empty_title()}</EmptyTitle>
+                <EmptyDescription>{m.overview_recent_empty_description()}</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
@@ -185,10 +194,10 @@ function RouteComponent() {
                   <div className='flex min-w-0 items-center gap-2'>
                     <Badge variant={log.status === 'sent' ? 'secondary' : 'destructive'}>{log.status}</Badge>
                     <span className='truncate font-medium'>{log.itemTitle}</span>
-                    <span className='text-muted-foreground'>via {log.channelName}</span>
+                    <span className='text-muted-foreground'>{m.overview_recent_via({ channel: log.channelName })}</span>
                   </div>
                   <span className='text-xs text-muted-foreground'>
-                    {formatDateTimeInTz(log.sentAt, settings.timezone)}
+                    {formatDateTimeInTz(log.sentAt, settings.timezone, locale)}
                   </span>
                 </div>
               ))}

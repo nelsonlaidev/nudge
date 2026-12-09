@@ -20,6 +20,7 @@ import { Switch } from '@/components/ui/switch'
 import { toast } from '@/components/ui/toast'
 import { createChannelFn, updateChannelFn } from '@/features/settings/functions'
 import { CHANNEL_TYPE_LABELS, CHANNEL_TYPES } from '@/lib/items'
+import { m } from '@/paraglide/messages'
 
 const CHANNEL_TYPE_OPTIONS = CHANNEL_TYPES.map((value) => ({
   value,
@@ -88,7 +89,7 @@ function ChannelFormContent(props: ChannelFormContentProps) {
 
     const trimmedName = name.trim()
     if (!trimmedName) {
-      setErrorMessage('Channel name is required.')
+      setErrorMessage(m.channel_name_required())
       return
     }
 
@@ -96,13 +97,13 @@ function ChannelFormContent(props: ChannelFormContentProps) {
     try {
       await saveChannel(trimmedName)
       toast.add({
-        title: isEditing ? 'Channel updated.' : 'Channel added.',
+        title: isEditing ? m.channel_toast_updated() : m.channel_toast_added(),
         type: 'success',
       })
       onClose()
       await router.invalidate()
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Failed to save channel.')
+      setErrorMessage(error instanceof Error ? error.message : m.channel_save_failed())
     } finally {
       setIsSubmitting(false)
     }
@@ -111,27 +112,27 @@ function ChannelFormContent(props: ChannelFormContentProps) {
   return (
     <DialogContent className='sm:max-w-md'>
       <DialogHeader>
-        <DialogTitle>{isEditing ? 'Edit Notification Channel' : 'Add Notification Channel'}</DialogTitle>
-        <DialogDescription>Configure a Discord webhook or Telegram bot to receive nudges.</DialogDescription>
+        <DialogTitle>{isEditing ? m.channel_edit_title() : m.channel_add_title()}</DialogTitle>
+        <DialogDescription>{m.channel_description()}</DialogDescription>
       </DialogHeader>
 
       <form onSubmit={handleSubmit} className='flex flex-col gap-5'>
         <FieldGroup className='gap-4'>
           <Field>
-            <FieldLabel htmlFor='channel-name'>Channel Name</FieldLabel>
+            <FieldLabel htmlFor='channel-name'>{m.channel_name()}</FieldLabel>
             <Input
               id='channel-name'
               value={name}
               onChange={(event) => {
                 setName(event.target.value)
               }}
-              placeholder='e.g. Personal Discord or Telegram DM'
+              placeholder={m.channel_name_placeholder()}
               required
             />
           </Field>
 
           <Field>
-            <FieldLabel htmlFor='channel-type'>Provider</FieldLabel>
+            <FieldLabel htmlFor='channel-type'>{m.channel_provider()}</FieldLabel>
             <Select
               items={CHANNEL_TYPE_OPTIONS}
               value={type}
@@ -158,7 +159,7 @@ function ChannelFormContent(props: ChannelFormContentProps) {
 
           {type === 'discord' ? (
             <Field>
-              <FieldLabel htmlFor='channel-webhook-url'>Discord Webhook URL</FieldLabel>
+              <FieldLabel htmlFor='channel-webhook-url'>{m.channel_webhook_url()}</FieldLabel>
               <Input
                 id='channel-webhook-url'
                 type='url'
@@ -166,15 +167,15 @@ function ChannelFormContent(props: ChannelFormContentProps) {
                 onChange={(event) => {
                   setWebhookUrl(event.target.value)
                 }}
-                placeholder='https://discord.com/api/webhooks/...'
+                placeholder={m.channel_webhook_url_placeholder()}
                 required
               />
-              <FieldDescription>Created in Server Settings → Integrations → Webhooks.</FieldDescription>
+              <FieldDescription>{m.channel_webhook_description()}</FieldDescription>
             </Field>
           ) : (
             <>
               <Field>
-                <FieldLabel htmlFor='channel-bot-token'>Telegram Bot Token</FieldLabel>
+                <FieldLabel htmlFor='channel-bot-token'>{m.channel_bot_token()}</FieldLabel>
                 <Input
                   id='channel-bot-token'
                   type='password'
@@ -182,19 +183,19 @@ function ChannelFormContent(props: ChannelFormContentProps) {
                   onChange={(event) => {
                     setBotToken(event.target.value)
                   }}
-                  placeholder='123456:ABC-DEF...'
+                  placeholder={m.channel_bot_token_placeholder()}
                   required
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor='channel-chat-id'>Telegram Chat ID</FieldLabel>
+                <FieldLabel htmlFor='channel-chat-id'>{m.channel_chat_id()}</FieldLabel>
                 <Input
                   id='channel-chat-id'
                   value={chatId}
                   onChange={(event) => {
                     setChatId(event.target.value)
                   }}
-                  placeholder='e.g. 123456789 or -100...'
+                  placeholder={m.channel_chat_id_placeholder()}
                   required
                 />
               </Field>
@@ -202,7 +203,7 @@ function ChannelFormContent(props: ChannelFormContentProps) {
           )}
 
           <Field orientation='horizontal'>
-            <FieldLabel htmlFor='channel-enabled'>Enabled</FieldLabel>
+            <FieldLabel htmlFor='channel-enabled'>{m.channel_enabled()}</FieldLabel>
             <Switch id='channel-enabled' checked={enabled} onCheckedChange={setEnabled} />
           </Field>
         </FieldGroup>
@@ -211,11 +212,11 @@ function ChannelFormContent(props: ChannelFormContentProps) {
 
         <DialogFooter>
           <Button type='button' variant='outline' onClick={onClose} disabled={isSubmitting}>
-            Cancel
+            {m.common_cancel()}
           </Button>
           <Button type='submit' disabled={isSubmitting}>
             {isSubmitting && <Spinner data-icon='inline-start' />}
-            {isEditing ? 'Save Channel' : 'Add Channel'}
+            {isEditing ? m.channel_save_edit() : m.channel_save_add()}
           </Button>
         </DialogFooter>
       </form>

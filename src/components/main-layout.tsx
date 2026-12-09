@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 
+import { LocaleSwitcher } from '@/components/locale-switcher'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -24,15 +25,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
-
-const NAV_ITEMS = [
-  { to: '/', label: 'Overview', icon: LayoutDashboardIcon },
-  { to: '/reminders', label: 'Reminders', icon: BellIcon },
-  { to: '/expirations', label: 'Expirations', icon: KeyRoundIcon },
-  { to: '/subscriptions', label: 'Subscriptions', icon: CreditCardIcon },
-  { to: '/calendar', label: 'Calendar', icon: CalendarDaysIcon },
-  { to: '/settings', label: 'Settings', icon: SettingsIcon },
-] as const
+import { m } from '@/paraglide/messages'
 
 type NavLinksProps = {
   onNavigate?: () => void
@@ -42,9 +35,18 @@ function NavLinks(props: NavLinksProps) {
   const { onNavigate } = props
   const pathname = useRouterState({ select: (state) => state.location.pathname })
 
+  const navItems = [
+    { to: '/', label: m.nav_overview(), icon: LayoutDashboardIcon },
+    { to: '/reminders', label: m.nav_reminders(), icon: BellIcon },
+    { to: '/expirations', label: m.nav_expirations(), icon: KeyRoundIcon },
+    { to: '/subscriptions', label: m.nav_subscriptions(), icon: CreditCardIcon },
+    { to: '/calendar', label: m.nav_calendar(), icon: CalendarDaysIcon },
+    { to: '/settings', label: m.nav_settings(), icon: SettingsIcon },
+  ] as const
+
   return (
-    <nav className='flex flex-col gap-1' aria-label='Main navigation'>
-      {NAV_ITEMS.map((item) => {
+    <nav className='flex flex-col gap-1' aria-label={m.nav_aria_label()}>
+      {navItems.map((item) => {
         const Icon = item.icon
         const isActive = item.to === '/' ? pathname === '/' : pathname.startsWith(item.to)
 
@@ -82,8 +84,8 @@ export function MainLayout(props: MainLayoutProps) {
             <BellRingIcon className='size-4' />
           </div>
           <div className='flex flex-col'>
-            <span className='text-sm font-semibold tracking-tight'>nudge</span>
-            <span className='text-xs text-muted-foreground'>Personal tracker</span>
+            <span className='text-sm font-semibold tracking-tight'>{m.app_name()}</span>
+            <span className='text-xs text-muted-foreground'>{m.app_tagline()}</span>
           </div>
         </div>
         <Separator />
@@ -91,8 +93,9 @@ export function MainLayout(props: MainLayoutProps) {
           <NavLinks />
         </div>
         <Separator />
-        <div className='p-3'>
+        <div className='flex items-center justify-between gap-2 p-3'>
           <ThemeToggle />
+          <LocaleSwitcher />
         </div>
       </aside>
 
@@ -102,17 +105,17 @@ export function MainLayout(props: MainLayoutProps) {
             <div className='flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground'>
               <BellRingIcon className='size-4' />
             </div>
-            <span className='text-sm font-semibold tracking-tight'>nudge</span>
+            <span className='text-sm font-semibold tracking-tight'>{m.app_name()}</span>
           </div>
 
           <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-            <SheetTrigger render={<Button variant='outline' size='icon-sm' aria-label='Open navigation menu' />}>
+            <SheetTrigger render={<Button variant='outline' size='icon-sm' aria-label={m.nav_open_menu()} />}>
               <MenuIcon />
             </SheetTrigger>
             <SheetContent side='left' className='w-64 p-0'>
               <SheetHeader className='border-b'>
-                <SheetTitle>nudge</SheetTitle>
-                <SheetDescription>Reminders, expirations & subscriptions</SheetDescription>
+                <SheetTitle>{m.app_name()}</SheetTitle>
+                <SheetDescription>{m.app_description()}</SheetDescription>
               </SheetHeader>
               <div className='p-3'>
                 <NavLinks
@@ -121,8 +124,9 @@ export function MainLayout(props: MainLayoutProps) {
                   }}
                 />
               </div>
-              <SheetFooter className='border-t'>
+              <SheetFooter className='flex-row items-center justify-between border-t'>
                 <ThemeToggle />
+                <LocaleSwitcher />
               </SheetFooter>
             </SheetContent>
           </Sheet>

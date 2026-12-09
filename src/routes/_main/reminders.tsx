@@ -7,13 +7,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { listItemsFn } from '@/features/items/functions'
 import { ItemFormDialog } from '@/features/items/item-form-dialog'
 import { ItemList } from '@/features/items/item-list'
-
-const STATUS_FILTER_OPTIONS = [
-  { value: 'active', label: 'Active' },
-  { value: 'paused', label: 'Paused' },
-  { value: 'completed', label: 'Completed' },
-  { value: 'all', label: 'All' },
-]
+import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_main/reminders')({
   loader: async () => listItemsFn({ data: { type: 'reminder' } }),
@@ -25,19 +19,26 @@ function RouteComponent() {
   const [statusFilter, setStatusFilter] = useState('active')
   const [createOpen, setCreateOpen] = useState(false)
 
+  const statusFilterOptions = [
+    { value: 'active', label: m.status_active() },
+    { value: 'paused', label: m.status_paused() },
+    { value: 'completed', label: m.status_completed() },
+    { value: 'all', label: m.reminders_filter_all() },
+  ]
+
   const filteredItems = statusFilter === 'all' ? items : items.filter((item) => item.status === statusFilter)
 
   return (
     <div className='flex flex-col gap-6'>
       <div className='flex flex-wrap items-center justify-between gap-4'>
         <div className='flex flex-col gap-1'>
-          <h1 className='text-2xl font-semibold tracking-tight'>Reminders</h1>
-          <p className='text-sm text-muted-foreground'>One-time and recurring tasks you want to be nudged about.</p>
+          <h1 className='text-2xl font-semibold tracking-tight'>{m.reminders_title()}</h1>
+          <p className='text-sm text-muted-foreground'>{m.reminders_description()}</p>
         </div>
 
         <div className='flex items-center gap-2'>
           <Select
-            items={STATUS_FILTER_OPTIONS}
+            items={statusFilterOptions}
             value={statusFilter}
             onValueChange={(value) => {
               if (value) {
@@ -45,12 +46,12 @@ function RouteComponent() {
               }
             }}
           >
-            <SelectTrigger className='w-32' aria-label='Filter reminders by status'>
+            <SelectTrigger className='w-32' aria-label={m.reminders_filter_aria()}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                {STATUS_FILTER_OPTIONS.map((option) => (
+                {statusFilterOptions.map((option) => (
                   <SelectItem key={option.value} value={option.value}>
                     {option.label}
                   </SelectItem>
@@ -65,7 +66,7 @@ function RouteComponent() {
             }}
           >
             <PlusIcon data-icon='inline-start' />
-            New Reminder
+            {m.reminders_new()}
           </Button>
         </div>
       </div>
@@ -74,8 +75,8 @@ function RouteComponent() {
         items={filteredItems}
         settings={settings}
         defaultType='reminder'
-        emptyTitle='No reminders found'
-        emptyDescription='Add a one-time or recurring reminder so you never miss an important task.'
+        emptyTitle={m.reminders_empty_title()}
+        emptyDescription={m.reminders_empty_description()}
         onCreateClick={() => {
           setCreateOpen(true)
         }}

@@ -2,5 +2,7 @@ codegen
 doublestar
 frankfurter
 frontmost
+inlang
 lightningcss
+paraglide
 unstub

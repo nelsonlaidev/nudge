@@ -8,6 +8,8 @@ import { listItemsFn } from '@/features/items/functions'
 import { ItemFormDialog } from '@/features/items/item-form-dialog'
 import { ItemList } from '@/features/items/item-list'
 import { calculateSubscriptionSpend, convertCentsToBase, convertSubscriptionSpend, formatCurrency } from '@/lib/items'
+import { m } from '@/paraglide/messages'
+import { getLocale } from '@/paraglide/runtime'
 
 export const Route = createFileRoute('/_main/subscriptions')({
   loader: async () => listItemsFn({ data: { type: 'subscription' } }),
@@ -16,6 +18,7 @@ export const Route = createFileRoute('/_main/subscriptions')({
 
 function RouteComponent() {
   const { items, settings, exchangeRates } = Route.useLoaderData()
+  const locale = getLocale()
   const [createOpen, setCreateOpen] = useState(false)
 
   const spendSummary = calculateSubscriptionSpend(items)
@@ -27,8 +30,8 @@ function RouteComponent() {
     <div className='flex flex-col gap-6'>
       <div className='flex flex-wrap items-center justify-between gap-4'>
         <div className='flex flex-col gap-1'>
-          <h1 className='text-2xl font-semibold tracking-tight'>Subscriptions</h1>
-          <p className='text-sm text-muted-foreground'>Monitor renewal dates, billing cycles, and recurring spend.</p>
+          <h1 className='text-2xl font-semibold tracking-tight'>{m.subscriptions_title()}</h1>
+          <p className='text-sm text-muted-foreground'>{m.subscriptions_description()}</p>
         </div>
 
         <Button
@@ -37,7 +40,7 @@ function RouteComponent() {
           }}
         >
           <PlusIcon data-icon='inline-start' />
-          New Subscription
+          {m.subscriptions_new()}
         </Button>
       </div>
 
@@ -45,15 +48,21 @@ function RouteComponent() {
         <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3'>
           <Card size='sm'>
             <CardHeader>
-              <CardDescription>Total ({convertedSpend.baseCurrency})</CardDescription>
+              <CardDescription>
+                {m.subscriptions_total_currency({ currency: convertedSpend.baseCurrency })}
+              </CardDescription>
               <CardTitle className='text-2xl tabular-nums'>
-                {formatCurrency(convertedSpend.monthlyCents, convertedSpend.baseCurrency)} / mo
+                {m.subscriptions_per_month({
+                  amount: formatCurrency(convertedSpend.monthlyCents, convertedSpend.baseCurrency, locale),
+                })}
               </CardTitle>
             </CardHeader>
             <CardContent className='text-xs text-muted-foreground'>
-              Estimated {formatCurrency(convertedSpend.yearlyCents, convertedSpend.baseCurrency)} / year
-              {convertedSpend.rateDate ? ` · Rates ${convertedSpend.rateDate}` : ''}
-              {convertedSpend.stale ? ' (cached)' : ''}
+              {m.subscriptions_estimated_yearly({
+                amount: formatCurrency(convertedSpend.yearlyCents, convertedSpend.baseCurrency, locale),
+              })}
+              {convertedSpend.rateDate ? m.overview_spend_rate_date({ date: convertedSpend.rateDate }) : ''}
+              {convertedSpend.stale ? m.overview_spend_cached() : ''}
             </CardContent>
           </Card>
 
@@ -68,16 +77,23 @@ function RouteComponent() {
                 <Card key={summary.currency} size='sm'>
                   <CardHeader>
                     <CardDescription>
-                      {summary.currency} ({summary.count} active)
+                      {m.subscriptions_active_count({ currency: summary.currency, count: summary.count })}
                     </CardDescription>
                     <CardTitle className='text-2xl tabular-nums'>
-                      {formatCurrency(summary.monthlyCents, summary.currency)} / mo
+                      {m.subscriptions_per_month({
+                        amount: formatCurrency(summary.monthlyCents, summary.currency, locale),
+                      })}
                     </CardTitle>
                   </CardHeader>
                   <CardContent className='text-xs text-muted-foreground'>
                     {convertedMonthly === null
-                      ? `Estimated ${formatCurrency(summary.yearlyCents, summary.currency)} / year`
-                      : `≈ ${formatCurrency(convertedMonthly, settings.defaultCurrency)} / mo · ${formatCurrency(summary.yearlyCents, summary.currency)} / year`}
+                      ? m.subscriptions_estimated_yearly({
+                          amount: formatCurrency(summary.yearlyCents, summary.currency, locale),
+                        })
+                      : m.subscriptions_converted_yearly({
+                          monthly: formatCurrency(convertedMonthly, settings.defaultCurrency, locale),
+                          yearly: formatCurrency(summary.yearlyCents, summary.currency, locale),
+                        })}
                   </CardContent>
                 </Card>
               )
@@ -91,8 +107,8 @@ function RouteComponent() {
         exchangeRates={exchangeRates}
         defaultType='subscription'
         showAmountColumn
-        emptyTitle='No subscriptions yet'
-        emptyDescription='Add recurring services to track renewal reminders and monthly spend.'
+        emptyTitle={m.subscriptions_empty_title()}
+        emptyDescription={m.subscriptions_empty_description()}
         onCreateClick={() => {
           setCreateOpen(true)
         }}
