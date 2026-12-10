@@ -1,6 +1,6 @@
 import type { Item, NotificationChannel, NotificationLog } from '@/server/db/schema'
 
-import { and, eq, isNotNull, lte } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull, lte, ne } from 'drizzle-orm'
 import cron from 'node-cron'
 
 import { advancePastNow, DEFAULT_TIMEZONE } from '@/lib/items'
@@ -14,6 +14,7 @@ export type SchedulerRunSummary = {
   processed: number
   sent: number
   failed: number
+  advanced: number
   skippedNoChannels: boolean
 }
 
@@ -109,11 +110,10 @@ async function deliverToChannel(
   }
 }
 
-async function processSingleItem(
+async function deliverItemNotifications(
   item: Item,
   enabledChannels: readonly NotificationChannel[],
   timezone: string,
-  now: Date,
 ): Promise<{ sent: number; failed: number }> {
   const scheduledFor = item.nextNotifyAt
   if (!scheduledFor) {
@@ -152,37 +152,22 @@ async function processSingleItem(
   }
 
   if (allChannelsSettled) {
-    const updatedAt = new Date().toISOString()
-    if (item.recurrence === 'none') {
-      db.update(items)
-        .set({
-          nextNotifyAt: null,
-          updatedAt,
-        })
-        .where(eq(items.id, item.id))
-        .run()
-    } else {
-      const nextCycle = advancePastNow(item.dueAt, item.recurrence, item.remindDaysBefore, now)
-      if (nextCycle) {
-        db.update(items)
-          .set({
-            dueAt: nextCycle.dueAt,
-            nextNotifyAt: nextCycle.nextNotifyAt,
-            updatedAt,
-          })
-          .where(eq(items.id, item.id))
-          .run()
-      }
-    }
+    db.update(items)
+      .set({
+        nextNotifyAt: null,
+        updatedAt: new Date().toISOString(),
+      })
+      .where(eq(items.id, item.id))
+      .run()
   }
 
   return { sent, failed }
 }
 
 /**
- * Processes all active items whose `nextNotifyAt` is at or before `now`,
- * deduplicating per `(itemId, channelId, scheduledFor)` and retrying failed deliveries
- * up to `MAX_RETRY_ATTEMPTS` before advancing or clearing the schedule.
+ * Processes due notifications (when channels are enabled) and advances active recurring items
+ * whose due timestamp has passed, deduplicating per `(itemId, channelId, scheduledFor)` and
+ * retrying failed deliveries up to `MAX_RETRY_ATTEMPTS` before clearing `nextNotifyAt`.
  */
 export async function processDueItems(now: Date = new Date()): Promise<SchedulerRunSummary> {
   const db = getDb()
@@ -192,32 +177,73 @@ export async function processDueItems(now: Date = new Date()): Promise<Scheduler
   const timezone = settings?.timezone ?? DEFAULT_TIMEZONE
 
   const enabledChannels = db.select().from(notificationChannels).where(eq(notificationChannels.enabled, true)).all()
-  if (enabledChannels.length === 0) {
-    return { processed: 0, sent: 0, failed: 0, skippedNoChannels: true }
-  }
+  const skippedNoChannels = enabledChannels.length === 0
 
-  const dueItems = db
-    .select()
-    .from(items)
-    .where(and(eq(items.status, 'active'), isNotNull(items.nextNotifyAt), lte(items.nextNotifyAt, nowIso)))
-    .all()
-
-  const results = await Promise.all(
-    dueItems.map(async (item) => processSingleItem(item, enabledChannels, timezone, now)),
-  )
-
+  let processed = 0
   let sent = 0
   let failed = 0
-  for (const result of results) {
-    sent += result.sent
-    failed += result.failed
+
+  if (!skippedNoChannels) {
+    const notifyDueItems = db
+      .select()
+      .from(items)
+      .where(and(eq(items.status, 'active'), isNotNull(items.nextNotifyAt), lte(items.nextNotifyAt, nowIso)))
+      .all()
+
+    processed = notifyDueItems.length
+    const results = await Promise.all(
+      notifyDueItems.map(async (item) => deliverItemNotifications(item, enabledChannels, timezone)),
+    )
+
+    for (const result of results) {
+      sent += result.sent
+      failed += result.failed
+    }
+  }
+
+  const rolloverConditions = [eq(items.status, 'active'), ne(items.recurrence, 'none'), lte(items.dueAt, nowIso)]
+  if (!skippedNoChannels) {
+    rolloverConditions.push(isNull(items.nextNotifyAt))
+  }
+
+  const rolloverItems = db
+    .select()
+    .from(items)
+    .where(and(...rolloverConditions))
+    .all()
+
+  let advanced = 0
+  const updatedAt = new Date().toISOString()
+
+  for (const item of rolloverItems) {
+    const nextCycle = advancePastNow(
+      item.dueAt,
+      item.recurrence,
+      item.remindDaysBefore,
+      now,
+      timezone,
+      item.recurrenceAnchorDay,
+    )
+    if (nextCycle) {
+      db.update(items)
+        .set({
+          dueAt: nextCycle.dueAt,
+          recurrenceAnchorDay: nextCycle.anchorDay,
+          nextNotifyAt: nextCycle.nextNotifyAt,
+          updatedAt,
+        })
+        .where(eq(items.id, item.id))
+        .run()
+      advanced += 1
+    }
   }
 
   return {
-    processed: dueItems.length,
+    processed,
     sent,
     failed,
-    skippedNoChannels: false,
+    advanced,
+    skippedNoChannels,
   }
 }
 

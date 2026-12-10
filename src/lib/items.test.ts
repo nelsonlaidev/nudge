@@ -10,8 +10,11 @@ import {
   convertCentsToBase,
   convertSubscriptionSpend,
   createItemSchema,
+  formatCurrency,
+  formatDateTimeInTz,
   getDaysUntil,
   localDateTimeToUtcIso,
+  resolveRecurrenceAnchorDay,
   updateSettingsSchema,
   utcIsoToLocalParts,
 } from '@/lib/items'
@@ -26,6 +29,7 @@ function makeSubscription(overrides: Partial<Item>): Item {
     status: 'active',
     dueAt: '2026-12-15T00:00:00.000Z',
     recurrence: 'monthly',
+    recurrenceAnchorDay: null,
     remindDaysBefore: 3,
     nextNotifyAt: '2026-12-12T00:00:00.000Z',
     amountCents: 1000,
@@ -55,6 +59,74 @@ describe('items domain helpers', () => {
     expect(result).toEqual({
       dueAt: '2026-12-22T09:00:00.000Z',
       nextNotifyAt: '2026-12-21T09:00:00.000Z',
+      anchorDay: null,
+    })
+  })
+
+  it('preserves month-end anchor day across monthly cycles', () => {
+    const tz = 'Asia/Hong_Kong'
+    const jan31 = localDateTimeToUtcIso('2026-01-31', '09:00', tz)
+    const feb = advanceDueAt(jan31, 'monthly', tz, 31) ?? ''
+    expect(feb).toBe(localDateTimeToUtcIso('2026-02-28', '09:00', tz))
+
+    const mar = advanceDueAt(feb, 'monthly', tz, 31) ?? ''
+    expect(mar).toBe(localDateTimeToUtcIso('2026-03-31', '09:00', tz))
+
+    const apr = advanceDueAt(mar, 'monthly', tz, 31) ?? ''
+    expect(apr).toBe(localDateTimeToUtcIso('2026-04-30', '09:00', tz))
+
+    const may = advanceDueAt(apr, 'monthly', tz, 31) ?? ''
+    expect(may).toBe(localDateTimeToUtcIso('2026-05-31', '09:00', tz))
+  })
+
+  it('preserves leap-year anchor day across yearly cycles', () => {
+    const tz = 'Asia/Hong_Kong'
+    const feb29 = localDateTimeToUtcIso('2024-02-29', '09:00', tz)
+    const y2025 = advanceDueAt(feb29, 'yearly', tz, 29) ?? ''
+    expect(y2025).toBe(localDateTimeToUtcIso('2025-02-28', '09:00', tz))
+
+    const y2026 = advanceDueAt(y2025, 'yearly', tz, 29) ?? ''
+    const y2027 = advanceDueAt(y2026, 'yearly', tz, 29) ?? ''
+    const y2028 = advanceDueAt(y2027, 'yearly', tz, 29) ?? ''
+    expect(y2028).toBe(localDateTimeToUtcIso('2028-02-29', '09:00', tz))
+  })
+
+  it('advances early-morning local dates in target timezone without UTC day drift', () => {
+    const tz = 'Asia/Hong_Kong'
+    // 01:00 HKT on Jan 1 is 17:00 UTC on Dec 31.
+    const jan1 = localDateTimeToUtcIso('2026-01-01', '01:00', tz)
+    expect(jan1).toBe('2025-12-31T17:00:00.000Z')
+
+    const feb1 = advanceDueAt(jan1, 'monthly', tz, 1) ?? ''
+    expect(feb1).toBe(localDateTimeToUtcIso('2026-02-01', '01:00', tz))
+
+    const mar1 = advanceDueAt(feb1, 'monthly', tz, 1) ?? ''
+    expect(mar1).toBe(localDateTimeToUtcIso('2026-03-01', '01:00', tz))
+
+    const apr1 = advanceDueAt(mar1, 'monthly', tz, 1) ?? ''
+    expect(apr1).toBe(localDateTimeToUtcIso('2026-04-01', '01:00', tz))
+  })
+
+  it('preserves wall-clock time across DST transitions', () => {
+    const tz = 'America/New_York'
+    const feb15 = localDateTimeToUtcIso('2026-02-15', '09:00', tz)
+    const mar15 = advanceDueAt(feb15, 'monthly', tz, 15)
+    expect(mar15).toBe(localDateTimeToUtcIso('2026-03-15', '09:00', tz))
+
+    const mar10 = localDateTimeToUtcIso('2026-03-10', '09:00', tz)
+    const notifyAt = computeNextNotifyAt(mar10, 3, tz)
+    expect(notifyAt).toBe(localDateTimeToUtcIso('2026-03-07', '09:00', tz))
+  })
+
+  it('stops advancePastNow at first future dueAt even when nextNotifyAt is already in the past', () => {
+    const tz = 'Asia/Hong_Kong'
+    const dueDec01 = localDateTimeToUtcIso('2026-12-01', '09:00', tz)
+    // On Dec 27, monthly cycle due Dec 01 advances to Jan 01, even though remindDaysBefore=7 puts nextNotifyAt on Dec 25.
+    const result = advancePastNow(dueDec01, 'monthly', 7, new Date('2026-12-27T10:00:00.000Z'), tz, 1)
+    expect(result).toEqual({
+      dueAt: localDateTimeToUtcIso('2027-01-01', '09:00', tz),
+      nextNotifyAt: localDateTimeToUtcIso('2026-12-25', '09:00', tz),
+      anchorDay: 1,
     })
   })
 
@@ -150,5 +222,69 @@ describe('items domain helpers', () => {
       rateDate: '2026-12-09',
       stale: false,
     })
+  })
+
+  it('resolves recurrence anchor day based on recurrence type, validity, and timezone', () => {
+    const utcMidnight = '2026-01-31T20:00:00.000Z'
+    // In Asia/Hong_Kong (+08:00), 2026-01-31T20:00Z is 2026-02-01 04:00 -> day 1.
+    expect(resolveRecurrenceAnchorDay(utcMidnight, 'monthly', 'Asia/Hong_Kong')).toBe(1)
+    expect(resolveRecurrenceAnchorDay(utcMidnight, 'monthly', 'UTC')).toBe(31)
+    expect(resolveRecurrenceAnchorDay(utcMidnight, 'yearly', 'UTC', 29)).toBe(29)
+    expect(resolveRecurrenceAnchorDay(utcMidnight, 'monthly', 'UTC', 0)).toBe(31)
+    expect(resolveRecurrenceAnchorDay(utcMidnight, 'monthly', 'UTC', 32)).toBe(31)
+    expect(resolveRecurrenceAnchorDay(utcMidnight, 'none', 'UTC', 15)).toBeNull()
+    expect(resolveRecurrenceAnchorDay(utcMidnight, 'daily', 'UTC', 15)).toBeNull()
+    expect(resolveRecurrenceAnchorDay(utcMidnight, 'weekly', 'UTC', 15)).toBeNull()
+  })
+
+  it('normalizes offset ISO timestamps and rejects invalid ISO timestamps in createItemSchema', () => {
+    const parsed = createItemSchema.parse({
+      type: 'reminder',
+      title: 'Offset due date',
+      dueAt: '2026-12-28T09:00:00+08:00',
+      recurrence: 'none',
+      remindDaysBefore: 0,
+    })
+    expect(parsed.dueAt).toBe('2026-12-28T01:00:00.000Z')
+
+    expect(() =>
+      createItemSchema.parse({
+        type: 'reminder',
+        title: 'Bad date',
+        dueAt: 'not-a-date',
+        recurrence: 'none',
+        remindDaysBefore: 0,
+      }),
+    ).toThrow()
+  })
+
+  it('calculates subscription spend for daily, weekly, one-time, null amount, and null currency', () => {
+    const summary = calculateSubscriptionSpend([
+      makeSubscription({ id: 1, amountCents: 100, currency: null, recurrence: 'daily' }),
+      makeSubscription({ id: 2, amountCents: 1000, currency: 'HKD', recurrence: 'weekly' }),
+      makeSubscription({ id: 3, amountCents: 5000, currency: 'HKD', recurrence: 'none' }),
+      makeSubscription({ id: 4, amountCents: null, currency: 'HKD', recurrence: 'monthly' }),
+      makeSubscription({ id: 5, type: 'reminder', amountCents: 9999, currency: 'HKD', recurrence: 'monthly' }),
+    ])
+
+    expect(summary).toEqual([
+      {
+        currency: 'HKD',
+        monthlyCents: 100 * 30 + Math.round((1000 * 52) / 12) + 0,
+        yearlyCents: 100 * 365 + 1000 * 52 + 5000,
+        count: 3,
+      },
+    ])
+  })
+
+  it('formats currency and dates with graceful fallbacks for invalid inputs', () => {
+    expect(formatCurrency(1234, 'USD', 'en-US')).toBe('$12.34')
+    expect(formatCurrency(1234, 'INVALID', 'en-US')).toBe('12.34 INVALID')
+
+    expect(formatDateTimeInTz('2026-12-28T01:00:00.000Z', 'Asia/Hong_Kong', 'en-US')).toContain('Dec 28, 2026')
+    expect(formatDateTimeInTz('bad-iso', 'Asia/Hong_Kong', 'en-US')).toBe('bad-iso')
+    expect(formatDateTimeInTz('2026-12-28T01:00:00.000Z', 'Invalid/Zone', 'en-US')).toContain('Dec 28, 2026')
+
+    expect(utcIsoToLocalParts('bad-iso', 'Asia/Hong_Kong')).toEqual({ date: '', time: '09:00' })
   })
 })

@@ -8,6 +8,13 @@
       "when": 1796831353472,
       "tag": "0000_rare_darkstar",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796872929520,
+      "tag": "0001_mute_xavin",
+      "breakpoints": true
     }
   ]
 }
