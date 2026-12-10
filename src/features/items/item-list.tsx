@@ -1,4 +1,4 @@
-import type { ExchangeRatesData } from '@/lib/items'
+import type { CalendarOccurrence, ExchangeRatesData } from '@/lib/items'
 import type { AppSettings, Item, ItemType } from '@/server/db/schema'
 
 import { useRouter } from '@tanstack/react-router'
@@ -84,6 +84,7 @@ type ItemListProps = {
   defaultType?: ItemType
   showTypeColumn?: boolean
   showAmountColumn?: boolean
+  occurrenceByItemId?: ReadonlyMap<number, CalendarOccurrence>
   onCreateClick?: () => void
 }
 
@@ -97,6 +98,7 @@ export function ItemList(props: ItemListProps) {
     defaultType = 'reminder',
     showTypeColumn = false,
     showAmountColumn = false,
+    occurrenceByItemId,
     onCreateClick,
   } = props
 
@@ -211,7 +213,10 @@ export function ItemList(props: ItemListProps) {
           </TableHeader>
           <TableBody>
             {items.map((item) => {
-              const daysUntil = getDaysUntil(item.dueAt, settings.timezone)
+              const occurrence = occurrenceByItemId?.get(item.id)
+              const displayDueAt = occurrence?.dueAt ?? item.dueAt
+              const isProjected = occurrence?.isProjected ?? false
+              const daysUntil = getDaysUntil(displayDueAt, settings.timezone)
               const isBusy = busyItemId === item.id
               const completeActionLabel =
                 item.recurrence === 'none' ? m.item_action_complete() : m.item_action_advance()
@@ -233,7 +238,7 @@ export function ItemList(props: ItemListProps) {
 
                   <TableCell className='whitespace-nowrap'>
                     <div className='flex flex-col gap-0.5'>
-                      <span className='text-sm'>{formatDateTimeInTz(item.dueAt, settings.timezone, locale)}</span>
+                      <span className='text-sm'>{formatDateTimeInTz(displayDueAt, settings.timezone, locale)}</span>
                       {item.remindDaysBefore > 0 && (
                         <span className='text-xs text-muted-foreground'>
                           {m.item_notify_before({ days: item.remindDaysBefore })}
@@ -243,7 +248,14 @@ export function ItemList(props: ItemListProps) {
                   </TableCell>
 
                   <TableCell className='whitespace-nowrap'>
-                    <span className='text-sm text-muted-foreground'>{getRecurrenceLabel(item.recurrence)}</span>
+                    <div className='flex items-center gap-1.5'>
+                      <span className='text-sm text-muted-foreground'>{getRecurrenceLabel(item.recurrence)}</span>
+                      {isProjected && (
+                        <Badge variant='outline' className='border-dashed text-[11px] text-muted-foreground'>
+                          {m.calendar_projected_badge()}
+                        </Badge>
+                      )}
+                    </div>
                   </TableCell>
 
                   {showAmountColumn && (

@@ -13,6 +13,7 @@
   "calendar_more_items": "還有 {count} 項",
   "calendar_next_month": "下個月",
   "calendar_previous_month": "上個月",
+  "calendar_projected_badge": "後續週期",
   "calendar_selected_day_empty": "這天沒有已排程的啟用項目。",
   "calendar_selected_day_summary": "這天有 {count} 個啟用項目到期（{types}）。",
   "calendar_title": "行事曆",

@@ -521,6 +521,26 @@ function getDaysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate()
 }
 
+const MS_PER_DAY = 86_400_000
+
+function parseDateKey(dateKey: string): { year: number; month: number; day: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey)
+  if (!match) {
+    return null
+  }
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  if (month < 1 || month > 12 || day < 1 || day > getDaysInMonth(year, month)) {
+    return null
+  }
+  return { year, month, day }
+}
+
+function formatDateKey(year: number, month: number, day: number): string {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
 function localPartsToUtcIso(
   year: number,
   month: number,
@@ -590,4 +610,177 @@ export function getDaysUntil(isoString: string, timezone: string = DEFAULT_TIMEZ
   const dueMidnight = new Date(Date.UTC(dueParts.year, dueParts.month - 1, dueParts.day))
   const nowMidnight = new Date(Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day))
   return differenceInCalendarDays(dueMidnight, nowMidnight)
+}
+
+export type CalendarOccurrence = {
+  item: Item
+  dueAt: string
+  dateKey: string
+  isProjected: boolean
+}
+
+function getItemOccurrencesInRange(
+  item: Item,
+  rangeStartDate: string,
+  rangeEndDate: string,
+  rangeStart: { year: number; month: number; day: number },
+  rangeEnd: { year: number; month: number; day: number },
+  timezone: string,
+): CalendarOccurrence[] {
+  if (item.status === 'completed') {
+    return []
+  }
+
+  const dueDate = new Date(item.dueAt)
+  if (Number.isNaN(dueDate.getTime())) {
+    return []
+  }
+
+  const baseParts = getTimeZoneDateParts(dueDate, timezone)
+  const baseDateKey = baseParts.dateKey
+  if (baseDateKey > rangeEndDate) {
+    return []
+  }
+
+  if (item.status !== 'active' || item.recurrence === 'none') {
+    return baseDateKey >= rangeStartDate && baseDateKey <= rangeEndDate
+      ? [{ item, dueAt: item.dueAt, dateKey: baseDateKey, isProjected: false }]
+      : []
+  }
+
+  const occurrences: CalendarOccurrence[] = []
+
+  switch (item.recurrence) {
+    case 'daily':
+    case 'weekly': {
+      const stepDays = item.recurrence === 'daily' ? 1 : 7
+      const baseMidnightUtc = Date.UTC(baseParts.year, baseParts.month - 1, baseParts.day)
+      const rangeStartMidnightUtc = Date.UTC(rangeStart.year, rangeStart.month - 1, rangeStart.day)
+      const rangeEndMidnightUtc = Date.UTC(rangeEnd.year, rangeEnd.month - 1, rangeEnd.day)
+      const diffStartDays = Math.round((rangeStartMidnightUtc - baseMidnightUtc) / MS_PER_DAY)
+      const diffEndDays = Math.round((rangeEndMidnightUtc - baseMidnightUtc) / MS_PER_DAY)
+      const startStep = diffStartDays <= 0 ? 0 : Math.ceil(diffStartDays / stepDays)
+      const endStep = Math.floor(diffEndDays / stepDays)
+
+      for (let step = startStep; step <= endStep; step++) {
+        const offsetDays = step * stepDays
+        if (offsetDays === 0) {
+          occurrences.push({ item, dueAt: item.dueAt, dateKey: baseDateKey, isProjected: false })
+          continue
+        }
+        const shifted = shiftCalendarDays(baseParts.year, baseParts.month, baseParts.day, offsetDays)
+        const dateKey = formatDateKey(shifted.year, shifted.month, shifted.day)
+        const dueAt = localPartsToUtcIso(
+          shifted.year,
+          shifted.month,
+          shifted.day,
+          baseParts.hour,
+          baseParts.minute,
+          baseParts.second,
+          timezone,
+        )
+        occurrences.push({ item, dueAt, dateKey, isProjected: true })
+      }
+      return occurrences
+    }
+    case 'monthly': {
+      const anchorDay =
+        resolveRecurrenceAnchorDay(item.dueAt, 'monthly', timezone, item.recurrenceAnchorDay) ?? baseParts.day
+      const baseMonthIndex = baseParts.year * 12 + (baseParts.month - 1)
+      const startMonthIndex = Math.max(baseMonthIndex, rangeStart.year * 12 + (rangeStart.month - 1))
+      const endMonthIndex = rangeEnd.year * 12 + (rangeEnd.month - 1)
+
+      for (let monthIndex = startMonthIndex; monthIndex <= endMonthIndex; monthIndex++) {
+        if (monthIndex === baseMonthIndex) {
+          if (baseDateKey >= rangeStartDate && baseDateKey <= rangeEndDate) {
+            occurrences.push({ item, dueAt: item.dueAt, dateKey: baseDateKey, isProjected: false })
+          }
+          continue
+        }
+        const targetYear = Math.floor(monthIndex / 12)
+        const targetMonth = (monthIndex % 12) + 1
+        const targetDay = Math.min(anchorDay, getDaysInMonth(targetYear, targetMonth))
+        const dateKey = formatDateKey(targetYear, targetMonth, targetDay)
+        if (dateKey >= rangeStartDate && dateKey <= rangeEndDate) {
+          const dueAt = localPartsToUtcIso(
+            targetYear,
+            targetMonth,
+            targetDay,
+            baseParts.hour,
+            baseParts.minute,
+            baseParts.second,
+            timezone,
+          )
+          occurrences.push({ item, dueAt, dateKey, isProjected: true })
+        }
+      }
+      return occurrences
+    }
+    case 'yearly': {
+      const anchorDay =
+        resolveRecurrenceAnchorDay(item.dueAt, 'yearly', timezone, item.recurrenceAnchorDay) ?? baseParts.day
+      const startYear = Math.max(baseParts.year, rangeStart.year)
+
+      for (let year = startYear; year <= rangeEnd.year; year++) {
+        if (year === baseParts.year) {
+          if (baseDateKey >= rangeStartDate && baseDateKey <= rangeEndDate) {
+            occurrences.push({ item, dueAt: item.dueAt, dateKey: baseDateKey, isProjected: false })
+          }
+          continue
+        }
+        const targetDay = Math.min(anchorDay, getDaysInMonth(year, baseParts.month))
+        const dateKey = formatDateKey(year, baseParts.month, targetDay)
+        if (dateKey >= rangeStartDate && dateKey <= rangeEndDate) {
+          const dueAt = localPartsToUtcIso(
+            year,
+            baseParts.month,
+            targetDay,
+            baseParts.hour,
+            baseParts.minute,
+            baseParts.second,
+            timezone,
+          )
+          occurrences.push({ item, dueAt, dateKey, isProjected: true })
+        }
+      }
+      return occurrences
+    }
+  }
+}
+
+/**
+ * Maps each `YYYY-MM-DD` in `[rangeStartDate, rangeEndDate]` to item occurrences in `timezone`,
+ * projecting active recurring items forward from their current `dueAt` while keeping paused items
+ * on their stored `dueAt` only.
+ */
+export function getCalendarOccurrencesByDate(
+  items: readonly Item[],
+  rangeStartDate: string,
+  rangeEndDate: string,
+  timezone: string = DEFAULT_TIMEZONE,
+): Map<string, CalendarOccurrence[]> {
+  const byDate = new Map<string, CalendarOccurrence[]>()
+  const rangeStart = parseDateKey(rangeStartDate)
+  const rangeEnd = parseDateKey(rangeEndDate)
+  if (!rangeStart || !rangeEnd || rangeStartDate > rangeEndDate) {
+    return byDate
+  }
+
+  for (const item of items) {
+    const occurrences = getItemOccurrencesInRange(item, rangeStartDate, rangeEndDate, rangeStart, rangeEnd, timezone)
+    for (const occurrence of occurrences) {
+      const list = byDate.get(occurrence.dateKey) ?? []
+      list.push(occurrence)
+      byDate.set(occurrence.dateKey, list)
+    }
+  }
+
+  for (const [dateKey, list] of byDate) {
+    byDate.set(
+      dateKey,
+      list.toSorted((a, b) => a.dueAt.localeCompare(b.dueAt) || a.item.id - b.item.id),
+    )
+  }
+
+  return byDate
 }
