@@ -20,6 +20,7 @@
     "preview": "vite preview",
     "spellcheck": "cspell lint --no-progress",
     "test": "DATABASE_PATH=:memory: varlock run -- vitest run",
+    "test:coverage": "DATABASE_PATH=:memory: varlock run -- vitest run --coverage",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -59,6 +60,7 @@
     "@types/react-dom": "19.3.0",
     "@varlock/vite-integration": "1.5.6",
     "@vitejs/plugin-react": "6.3.0",
+    "@vitest/coverage-v8": "5.1.2",
     "cspell": "10.6.0",
     "drizzle-kit": "0.31.11",
     "eslint-plugin-better-tailwindcss": "4.11.0",

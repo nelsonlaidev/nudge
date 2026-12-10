@@ -14,6 +14,7 @@ export const items = sqliteTable(
     recurrence: text('recurrence', { enum: ['none', 'daily', 'weekly', 'monthly', 'yearly'] })
       .notNull()
       .default('none'),
+    recurrenceAnchorDay: integer('recurrence_anchor_day'),
     remindDaysBefore: integer('remind_days_before').notNull().default(0),
     nextNotifyAt: text('next_notify_at'),
     amountCents: integer('amount_cents'),
@@ -21,7 +22,10 @@ export const items = sqliteTable(
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
   },
-  (table) => [index('items_status_next_notify_idx').on(table.status, table.nextNotifyAt)],
+  (table) => [
+    index('items_status_next_notify_idx').on(table.status, table.nextNotifyAt),
+    index('items_status_due_at_idx').on(table.status, table.dueAt),
+  ],
 )
 
 export const notificationChannels = sqliteTable('notification_channels', {

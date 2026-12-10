@@ -168,13 +168,21 @@ function RouteComponent() {
     try {
       const summary = await runSchedulerNowFn()
       if (summary.skippedNoChannels) {
-        toast.add({ title: m.settings_scheduler_no_channels(), type: 'warning' })
+        if (summary.advanced > 0) {
+          toast.add({
+            title: m.settings_scheduler_advanced_no_channels({ advanced: summary.advanced }),
+            type: 'success',
+          })
+        } else {
+          toast.add({ title: m.settings_scheduler_no_channels(), type: 'warning' })
+        }
       } else {
         toast.add({
           title: m.settings_scheduler_summary({
             processed: summary.processed,
             sent: summary.sent,
             failed: summary.failed,
+            advanced: summary.advanced,
           }),
           type: summary.failed > 0 ? 'warning' : 'success',
         })

@@ -1,6 +1,6 @@
 import type { ChannelType, Item, ItemType, Recurrence } from '@/server/db/schema'
 
-import { addDays, addMonths, addWeeks, addYears, differenceInCalendarDays, subDays } from 'date-fns'
+import { differenceInCalendarDays } from 'date-fns'
 import * as z from 'zod'
 
 export const ITEM_TYPES = ['reminder', 'expiration', 'subscription'] as const
@@ -44,9 +44,12 @@ export const COMMON_TIMEZONES = [
   'Europe/Berlin',
 ] as const
 
-const isoDatetimeSchema = z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
-  message: 'Invalid ISO date/time',
-})
+const isoDatetimeSchema = z
+  .string()
+  .refine((value) => !Number.isNaN(Date.parse(value)), {
+    message: 'Invalid ISO date/time',
+  })
+  .transform((value) => new Date(value).toISOString())
 
 const itemFieldsBaseSchema = z.object({
   type: z.enum(ITEM_TYPES),
@@ -167,39 +170,100 @@ export const updateSettingsSchema = z.object({
 })
 
 /**
- * Computes the next notification timestamp for an item based on its due date and lead days.
+ * Resolves the day-of-month anchor (1-31) for monthly and yearly recurring items in `timezone`.
  */
-export function computeNextNotifyAt(dueAtIso: string, remindDaysBefore: number): string {
-  const dueDate = new Date(dueAtIso)
-  return subDays(dueDate, remindDaysBefore).toISOString()
+export function resolveRecurrenceAnchorDay(
+  dueAtIso: string,
+  recurrence: Recurrence,
+  timezone: string = DEFAULT_TIMEZONE,
+  existingAnchorDay?: number | null,
+): number | null {
+  if (recurrence !== 'monthly' && recurrence !== 'yearly') {
+    return null
+  }
+  if (typeof existingAnchorDay === 'number' && existingAnchorDay >= 1 && existingAnchorDay <= 31) {
+    return existingAnchorDay
+  }
+  return getTimeZoneDateParts(new Date(dueAtIso), timezone).day
 }
 
 /**
- * Advances a due timestamp by one recurrence interval, or returns null for one-time items.
+ * Computes the next notification timestamp for an item based on its due date, lead days, and timezone.
  */
-export function advanceDueAt(dueAtIso: string, recurrence: Recurrence): string | null {
-  const dueDate = new Date(dueAtIso)
+export function computeNextNotifyAt(
+  dueAtIso: string,
+  remindDaysBefore: number,
+  timezone: string = DEFAULT_TIMEZONE,
+): string {
+  if (remindDaysBefore <= 0) {
+    return new Date(dueAtIso).toISOString()
+  }
+  const parts = getTimeZoneDateParts(new Date(dueAtIso), timezone)
+  const shifted = shiftCalendarDays(parts.year, parts.month, parts.day, -remindDaysBefore)
+  return localPartsToUtcIso(shifted.year, shifted.month, shifted.day, parts.hour, parts.minute, parts.second, timezone)
+}
+
+/**
+ * Advances a due timestamp by one recurrence interval in `timezone`, preserving anchor day for month-end dates,
+ * or returns null for one-time items.
+ */
+export function advanceDueAt(
+  dueAtIso: string,
+  recurrence: Recurrence,
+  timezone: string = DEFAULT_TIMEZONE,
+  anchorDay?: number | null,
+): string | null {
+  if (recurrence === 'none') {
+    return null
+  }
+
+  const parts = getTimeZoneDateParts(new Date(dueAtIso), timezone)
+
   switch (recurrence) {
-    case 'none': {
-      return null
-    }
     case 'daily': {
-      return addDays(dueDate, 1).toISOString()
+      const shifted = shiftCalendarDays(parts.year, parts.month, parts.day, 1)
+      return localPartsToUtcIso(
+        shifted.year,
+        shifted.month,
+        shifted.day,
+        parts.hour,
+        parts.minute,
+        parts.second,
+        timezone,
+      )
     }
     case 'weekly': {
-      return addWeeks(dueDate, 1).toISOString()
+      const shifted = shiftCalendarDays(parts.year, parts.month, parts.day, 7)
+      return localPartsToUtcIso(
+        shifted.year,
+        shifted.month,
+        shifted.day,
+        parts.hour,
+        parts.minute,
+        parts.second,
+        timezone,
+      )
     }
     case 'monthly': {
-      return addMonths(dueDate, 1).toISOString()
+      const totalMonths = parts.year * 12 + (parts.month - 1) + 1
+      const targetYear = Math.floor(totalMonths / 12)
+      const targetMonth = (totalMonths % 12) + 1
+      const desiredDay = resolveRecurrenceAnchorDay(dueAtIso, 'monthly', timezone, anchorDay) ?? parts.day
+      const targetDay = Math.min(desiredDay, getDaysInMonth(targetYear, targetMonth))
+      return localPartsToUtcIso(targetYear, targetMonth, targetDay, parts.hour, parts.minute, parts.second, timezone)
     }
     case 'yearly': {
-      return addYears(dueDate, 1).toISOString()
+      const targetYear = parts.year + 1
+      const targetMonth = parts.month
+      const desiredDay = resolveRecurrenceAnchorDay(dueAtIso, 'yearly', timezone, anchorDay) ?? parts.day
+      const targetDay = Math.min(desiredDay, getDaysInMonth(targetYear, targetMonth))
+      return localPartsToUtcIso(targetYear, targetMonth, targetDay, parts.hour, parts.minute, parts.second, timezone)
     }
   }
 }
 
 /**
- * Advances a recurring item forward until its next notification timestamp is strictly
+ * Advances a recurring item forward until its due timestamp is strictly
  * in the future relative to `now`, avoiding notification bursts after downtime.
  */
 export function advancePastNow(
@@ -207,28 +271,37 @@ export function advancePastNow(
   recurrence: Recurrence,
   remindDaysBefore: number,
   now: Date = new Date(),
-): { dueAt: string; nextNotifyAt: string } | null {
+  timezone: string = DEFAULT_TIMEZONE,
+  anchorDay?: number | null,
+): { dueAt: string; nextNotifyAt: string; anchorDay: number | null } | null {
   if (recurrence === 'none') {
     return null
   }
 
+  const resolvedAnchorDay = resolveRecurrenceAnchorDay(dueAtIso, recurrence, timezone, anchorDay)
   let currentDueAt = dueAtIso
-  let nextNotifyAt = computeNextNotifyAt(currentDueAt, remindDaysBefore)
   const nowMs = now.getTime()
 
   for (let guard = 0; guard < 1000; guard++) {
-    const nextDue = advanceDueAt(currentDueAt, recurrence)
+    const nextDue = advanceDueAt(currentDueAt, recurrence, timezone, resolvedAnchorDay)
     if (!nextDue) {
       return null
     }
     currentDueAt = nextDue
-    nextNotifyAt = computeNextNotifyAt(currentDueAt, remindDaysBefore)
-    if (new Date(nextNotifyAt).getTime() > nowMs) {
-      return { dueAt: currentDueAt, nextNotifyAt }
+    if (new Date(currentDueAt).getTime() > nowMs) {
+      return {
+        dueAt: currentDueAt,
+        nextNotifyAt: computeNextNotifyAt(currentDueAt, remindDaysBefore, timezone),
+        anchorDay: resolvedAnchorDay,
+      }
     }
   }
 
-  return { dueAt: currentDueAt, nextNotifyAt }
+  return {
+    dueAt: currentDueAt,
+    nextNotifyAt: computeNextNotifyAt(currentDueAt, remindDaysBefore, timezone),
+    anchorDay: resolvedAnchorDay,
+  }
 }
 
 export type CurrencySpendSummary = {
@@ -430,13 +503,34 @@ function getTimeZoneDateParts(date: Date, timezone: string) {
   }
 }
 
-/**
- * Converts a local `YYYY-MM-DD` and `HH:mm` in the specified IANA timezone into a UTC ISO string.
- */
-export function localDateTimeToUtcIso(dateStr: string, timeStr: string, timezone: string): string {
-  const [year = 1970, month = 1, day = 1] = dateStr.split('-').map(Number)
-  const [hour = 0, minute = 0] = timeStr.split(':').map(Number)
-  const targetWallMs = Date.UTC(year, month - 1, day, hour, minute, 0, 0)
+function shiftCalendarDays(
+  year: number,
+  month: number,
+  day: number,
+  deltaDays: number,
+): { year: number; month: number; day: number } {
+  const shifted = new Date(Date.UTC(year, month - 1, day + deltaDays))
+  return {
+    year: shifted.getUTCFullYear(),
+    month: shifted.getUTCMonth() + 1,
+    day: shifted.getUTCDate(),
+  }
+}
+
+function getDaysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate()
+}
+
+function localPartsToUtcIso(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  second: number,
+  timezone: string,
+): string {
+  const targetWallMs = Date.UTC(year, month - 1, day, hour, minute, second, 0)
 
   let candidateMs = targetWallMs
   for (let pass = 0; pass < 2; pass++) {
@@ -450,6 +544,15 @@ export function localDateTimeToUtcIso(dateStr: string, timeStr: string, timezone
   }
 
   return new Date(candidateMs).toISOString()
+}
+
+/**
+ * Converts a local `YYYY-MM-DD` and `HH:mm` in the specified IANA timezone into a UTC ISO string.
+ */
+export function localDateTimeToUtcIso(dateStr: string, timeStr: string, timezone: string): string {
+  const [year = 1970, month = 1, day = 1] = dateStr.split('-').map(Number)
+  const [hour = 0, minute = 0] = timeStr.split(':').map(Number)
+  return localPartsToUtcIso(year, month, day, hour, minute, 0, timezone)
 }
 
 /**
