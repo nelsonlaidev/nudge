@@ -12,6 +12,7 @@ import {
   createItemSchema,
   formatCurrency,
   formatDateTimeInTz,
+  getCalendarOccurrencesByDate,
   getDaysUntil,
   localDateTimeToUtcIso,
   resolveRecurrenceAnchorDay,
@@ -286,5 +287,206 @@ describe('items domain helpers', () => {
     expect(formatDateTimeInTz('2026-12-28T01:00:00.000Z', 'Invalid/Zone', 'en-US')).toContain('Dec 28, 2026')
 
     expect(utcIsoToLocalParts('bad-iso', 'Asia/Hong_Kong')).toEqual({ date: '', time: '09:00' })
+  })
+
+  it('projects monthly recurring items forward on the same day without projecting backward', () => {
+    const tz = 'Asia/Hong_Kong'
+    const item = makeSubscription({
+      id: 10,
+      type: 'reminder',
+      title: 'Pay rent',
+      dueAt: localDateTimeToUtcIso('2026-12-27', '09:00', tz),
+      recurrence: 'monthly',
+      recurrenceAnchorDay: 27,
+    })
+
+    const map = getCalendarOccurrencesByDate([item], '2026-11-01', '2027-03-05', tz)
+
+    expect(map.get('2026-11-27')).toBeUndefined()
+    expect(map.get('2026-12-27')).toEqual([
+      {
+        item,
+        dueAt: item.dueAt,
+        dateKey: '2026-12-27',
+        isProjected: false,
+      },
+    ])
+    expect(map.get('2027-01-27')).toEqual([
+      {
+        item,
+        dueAt: localDateTimeToUtcIso('2027-01-27', '09:00', tz),
+        dateKey: '2027-01-27',
+        isProjected: true,
+      },
+    ])
+    expect(map.get('2027-02-27')).toEqual([
+      {
+        item,
+        dueAt: localDateTimeToUtcIso('2027-02-27', '09:00', tz),
+        dateKey: '2027-02-27',
+        isProjected: true,
+      },
+    ])
+  })
+
+  it('preserves month-end and leap-day anchor days when projecting monthly and yearly items', () => {
+    const tz = 'Asia/Hong_Kong'
+    const jan31Item = makeSubscription({
+      id: 1,
+      dueAt: localDateTimeToUtcIso('2026-01-31', '09:00', tz),
+      recurrence: 'monthly',
+      recurrenceAnchorDay: 31,
+    })
+    const rolledOverItem = makeSubscription({
+      id: 2,
+      dueAt: localDateTimeToUtcIso('2026-02-28', '09:00', tz),
+      recurrence: 'monthly',
+      recurrenceAnchorDay: 31,
+    })
+    const leapYearItem = makeSubscription({
+      id: 3,
+      dueAt: localDateTimeToUtcIso('2024-02-29', '09:00', tz),
+      recurrence: 'yearly',
+      recurrenceAnchorDay: 29,
+    })
+
+    const janMap = getCalendarOccurrencesByDate([jan31Item], '2026-01-01', '2026-05-31', tz)
+    expect(janMap.get('2026-01-31')?.[0]?.isProjected).toBe(false)
+    expect(janMap.get('2026-02-28')?.[0]?.isProjected).toBe(true)
+    expect(janMap.get('2026-03-31')?.[0]?.isProjected).toBe(true)
+    expect(janMap.get('2026-04-30')?.[0]?.isProjected).toBe(true)
+
+    const leapFebMap = getCalendarOccurrencesByDate([jan31Item], '2028-02-01', '2028-02-29', tz)
+    expect(leapFebMap.get('2028-02-29')?.[0]?.isProjected).toBe(true)
+
+    const rolledMap = getCalendarOccurrencesByDate([rolledOverItem], '2026-02-01', '2026-03-31', tz)
+    expect(rolledMap.get('2026-02-28')?.[0]?.isProjected).toBe(false)
+    expect(rolledMap.get('2026-03-31')?.[0]?.isProjected).toBe(true)
+
+    const yearlyMap = getCalendarOccurrencesByDate([leapYearItem], '2025-02-01', '2028-03-01', tz)
+    expect(yearlyMap.get('2025-02-28')?.[0]?.isProjected).toBe(true)
+    expect(yearlyMap.get('2026-02-28')?.[0]?.isProjected).toBe(true)
+    expect(yearlyMap.get('2027-02-28')?.[0]?.isProjected).toBe(true)
+    expect(yearlyMap.get('2028-02-29')?.[0]?.isProjected).toBe(true)
+  })
+
+  it('projects daily and weekly items over distant ranges without iteration caps', () => {
+    const tz = 'UTC'
+    const dailyItem = makeSubscription({
+      id: 1,
+      dueAt: localDateTimeToUtcIso('2026-01-01', '09:00', tz),
+      recurrence: 'daily',
+    })
+    const weeklyItem = makeSubscription({
+      id: 2,
+      dueAt: localDateTimeToUtcIso('2026-12-03', '09:00', tz),
+      recurrence: 'weekly',
+    })
+
+    // Over 1095 days after 2026-01-01 to verify O(1) jump into distant ranges.
+    const distantDaily = getCalendarOccurrencesByDate([dailyItem], '2029-05-01', '2029-05-03', tz)
+    expect([...distantDaily.keys()]).toEqual(['2029-05-01', '2029-05-02', '2029-05-03'])
+    expect(distantDaily.get('2029-05-01')?.[0]?.isProjected).toBe(true)
+
+    const weeklyMap = getCalendarOccurrencesByDate([weeklyItem], '2026-12-01', '2026-12-25', tz)
+    expect([...weeklyMap.keys()]).toEqual(['2026-12-03', '2026-12-10', '2026-12-17', '2026-12-24'])
+    expect(weeklyMap.get('2026-12-03')?.[0]?.isProjected).toBe(false)
+    expect(weeklyMap.get('2026-12-10')?.[0]?.isProjected).toBe(true)
+    expect(weeklyMap.get('2026-12-24')?.[0]?.isProjected).toBe(true)
+
+    const weeklyGap = getCalendarOccurrencesByDate([weeklyItem], '2026-12-18', '2026-12-20', tz)
+    expect(weeklyGap.size).toBe(0)
+  })
+
+  it('preserves local dates and wall-clock time across timezone offsets and DST transitions', () => {
+    const hktItem = makeSubscription({
+      id: 1,
+      dueAt: localDateTimeToUtcIso('2026-01-01', '01:00', 'Asia/Hong_Kong'),
+      recurrence: 'monthly',
+      recurrenceAnchorDay: 1,
+    })
+    const hktMap = getCalendarOccurrencesByDate([hktItem], '2026-01-01', '2026-03-05', 'Asia/Hong_Kong')
+    expect([...hktMap.keys()]).toEqual(['2026-01-01', '2026-02-01', '2026-03-01'])
+    expect(hktMap.get('2026-02-01')?.[0]?.dueAt).toBe(localDateTimeToUtcIso('2026-02-01', '01:00', 'Asia/Hong_Kong'))
+
+    const nyItem = makeSubscription({
+      id: 2,
+      dueAt: localDateTimeToUtcIso('2026-02-15', '09:00', 'America/New_York'),
+      recurrence: 'monthly',
+      recurrenceAnchorDay: 15,
+    })
+    const nyMap = getCalendarOccurrencesByDate([nyItem], '2026-02-01', '2026-03-31', 'America/New_York')
+    expect(nyMap.get('2026-03-15')?.[0]?.dueAt).toBe(localDateTimeToUtcIso('2026-03-15', '09:00', 'America/New_York'))
+  })
+
+  it('excludes completed items and keeps paused or one-time items on their stored dueAt only', () => {
+    const tz = 'Asia/Hong_Kong'
+    const completedItem = makeSubscription({
+      id: 1,
+      status: 'completed',
+      dueAt: localDateTimeToUtcIso('2026-12-10', '09:00', tz),
+      recurrence: 'monthly',
+    })
+    const pausedRecurring = makeSubscription({
+      id: 2,
+      status: 'paused',
+      dueAt: localDateTimeToUtcIso('2026-12-27', '09:00', tz),
+      recurrence: 'monthly',
+      recurrenceAnchorDay: 27,
+    })
+    const oneTimeItem = makeSubscription({
+      id: 3,
+      status: 'active',
+      dueAt: localDateTimeToUtcIso('2026-12-15', '09:00', tz),
+      recurrence: 'none',
+    })
+
+    const map = getCalendarOccurrencesByDate(
+      [completedItem, pausedRecurring, oneTimeItem],
+      '2026-12-01',
+      '2027-02-28',
+      tz,
+    )
+    expect(map.get('2026-12-10')).toBeUndefined()
+    expect(map.get('2026-12-15')?.[0]).toMatchObject({ item: oneTimeItem, isProjected: false })
+    expect(map.get('2027-01-15')).toBeUndefined()
+    expect(map.get('2026-12-27')?.[0]).toMatchObject({ item: pausedRecurring, isProjected: false })
+    expect(map.get('2027-01-27')).toBeUndefined()
+  })
+
+  it('handles invalid ranges, invalid dueAt values, and sorts same-day occurrences by time then id', () => {
+    const tz = 'UTC'
+    const later = makeSubscription({
+      id: 1,
+      dueAt: '2026-12-27T14:00:00.000Z',
+      recurrence: 'monthly',
+    })
+    const earlierId5 = makeSubscription({
+      id: 5,
+      dueAt: '2026-12-27T09:00:00.000Z',
+      recurrence: 'monthly',
+    })
+    const earlierId2 = makeSubscription({
+      id: 2,
+      dueAt: '2026-12-27T09:00:00.000Z',
+      recurrence: 'monthly',
+    })
+    const invalidDueAt = makeSubscription({
+      id: 9,
+      dueAt: 'not-a-date',
+      recurrence: 'monthly',
+    })
+
+    expect(getCalendarOccurrencesByDate([later], '2026-12-31', '2026-12-01', tz).size).toBe(0)
+    expect(getCalendarOccurrencesByDate([later], '2026-02-30', '2026-03-01', tz).size).toBe(0)
+    expect(getCalendarOccurrencesByDate([later], 'bad', '2026-12-31', tz).size).toBe(0)
+
+    const map = getCalendarOccurrencesByDate(
+      [later, earlierId5, earlierId2, invalidDueAt],
+      '2027-01-01',
+      '2027-01-31',
+      tz,
+    )
+    expect(map.get('2027-01-27')?.map((occurrence) => occurrence.item.id)).toEqual([2, 5, 1])
   })
 })

@@ -13,6 +13,7 @@
   "calendar_more_items": "+{count} more",
   "calendar_next_month": "Next month",
   "calendar_previous_month": "Previous month",
+  "calendar_projected_badge": "Projected",
   "calendar_selected_day_empty": "No active items scheduled for this date.",
   "calendar_selected_day_summary": "{count} active item(s) due on this date ({types}).",
   "calendar_title": "Calendar",

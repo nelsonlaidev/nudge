@@ -1,5 +1,3 @@
-import type { Item } from '@/server/db/schema'
-
 import { createFileRoute } from '@tanstack/react-router'
 import {
   addMonths,
@@ -12,7 +10,7 @@ import {
   startOfWeek,
   subMonths,
 } from 'date-fns'
-import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from 'lucide-react'
+import { ChevronLeftIcon, ChevronRightIcon, PlusIcon, RepeatIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { Badge } from '@/components/ui/badge'
@@ -22,7 +20,7 @@ import { listItemsFn } from '@/features/items/functions'
 import { ItemFormDialog } from '@/features/items/item-form-dialog'
 import { ItemList } from '@/features/items/item-list'
 import { getItemTypeLabel } from '@/lib/i18n'
-import { utcIsoToLocalParts } from '@/lib/items'
+import { getCalendarOccurrencesByDate, utcIsoToLocalParts } from '@/lib/items'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
@@ -62,21 +60,35 @@ function RouteComponent() {
     return eachDayOfInterval({ start, end })
   }, [currentMonth])
 
-  const itemsByDate = useMemo(() => {
-    const map = new Map<string, Item[]>()
-    for (const item of items) {
-      if (item.status === 'completed') {
-        continue
-      }
-      const { date } = utcIsoToLocalParts(item.dueAt, settings.timezone)
-      const list = map.get(date) ?? []
-      list.push(item)
-      map.set(date, list)
-    }
-    return map
-  }, [items, settings.timezone])
+  const firstGridDay = calendarDays[0]
+  const lastGridDay = calendarDays.at(-1)
+  const gridStartDate = firstGridDay ? format(firstGridDay, 'yyyy-MM-dd') : ''
+  const gridEndDate = lastGridDay ? format(lastGridDay, 'yyyy-MM-dd') : gridStartDate
 
-  const selectedDayItems = itemsByDate.get(selectedDateKey) ?? []
+  const occurrencesByDate = useMemo(
+    () => getCalendarOccurrencesByDate(items, gridStartDate, gridEndDate, settings.timezone),
+    [items, gridStartDate, gridEndDate, settings.timezone],
+  )
+
+  const selectedDayOccurrences = useMemo(() => {
+    if (selectedDateKey >= gridStartDate && selectedDateKey <= gridEndDate) {
+      return occurrencesByDate.get(selectedDateKey) ?? []
+    }
+    return (
+      getCalendarOccurrencesByDate(items, selectedDateKey, selectedDateKey, settings.timezone).get(selectedDateKey) ??
+      []
+    )
+  }, [items, occurrencesByDate, gridStartDate, gridEndDate, selectedDateKey, settings.timezone])
+
+  const selectedDayItems = useMemo(
+    () => selectedDayOccurrences.map((occurrence) => occurrence.item),
+    [selectedDayOccurrences],
+  )
+
+  const selectedOccurrenceByItemId = useMemo(
+    () => new Map(selectedDayOccurrences.map((occurrence) => [occurrence.item.id, occurrence])),
+    [selectedDayOccurrences],
+  )
 
   return (
     <div className='flex flex-col gap-6'>
@@ -147,7 +159,7 @@ function RouteComponent() {
           <div className='grid grid-cols-7 gap-1'>
             {calendarDays.map((day) => {
               const dateKey = format(day, 'yyyy-MM-dd')
-              const dayItems = itemsByDate.get(dateKey) ?? []
+              const dayOccurrences = occurrencesByDate.get(dateKey) ?? []
               const inMonth = isSameMonth(day, currentMonth)
               const isSelected = dateKey === selectedDateKey
               const isToday = dateKey === todayKey
@@ -174,20 +186,28 @@ function RouteComponent() {
                     >
                       {format(day, 'd')}
                     </span>
-                    {dayItems.length > 0 && (
-                      <span className='text-[11px] text-muted-foreground tabular-nums'>{dayItems.length}</span>
+                    {dayOccurrences.length > 0 && (
+                      <span className='text-[11px] text-muted-foreground tabular-nums'>{dayOccurrences.length}</span>
                     )}
                   </div>
 
                   <div className='flex w-full flex-col gap-1'>
-                    {dayItems.slice(0, 2).map((item) => (
-                      <Badge key={item.id} variant='secondary' className='w-full justify-start truncate text-[11px]'>
-                        {item.title}
+                    {dayOccurrences.slice(0, 2).map((occurrence) => (
+                      <Badge
+                        key={occurrence.item.id}
+                        variant={occurrence.isProjected ? 'outline' : 'secondary'}
+                        className={cn(
+                          'w-full justify-start text-[11px]',
+                          occurrence.isProjected && 'border-dashed text-muted-foreground',
+                        )}
+                      >
+                        {occurrence.isProjected && <RepeatIcon data-icon='inline-start' className='shrink-0' />}
+                        <span className='truncate'>{occurrence.item.title}</span>
                       </Badge>
                     ))}
-                    {dayItems.length > 2 && (
+                    {dayOccurrences.length > 2 && (
                       <span className='px-1 text-[11px] text-muted-foreground'>
-                        {m.calendar_more_items({ count: dayItems.length - 2 })}
+                        {m.calendar_more_items({ count: dayOccurrences.length - 2 })}
                       </span>
                     )}
                   </div>
@@ -217,6 +237,7 @@ function RouteComponent() {
             exchangeRates={exchangeRates}
             showTypeColumn
             showAmountColumn
+            occurrenceByItemId={selectedOccurrenceByItemId}
             emptyTitle={m.calendar_empty_title()}
             emptyDescription={m.calendar_empty_description()}
             onCreateClick={() => {
